@@ -1,0 +1,95 @@
+# Firebase Integration Guide for Mobile App Development
+
+This document provides a comprehensive overview of the Firebase integration for Famoria. It is intended to guide the development of the mobile version of the application.
+
+## 1. Configuration & Setup
+
+The web application uses the Firebase Web SDK. For the mobile application (React Native), widely used `react-native-firebase` is recommended for better native performance and capabilities.
+
+### Environment Variables
+The application relies on the following environment variables. Ensure these are configured in your mobile environment (e.g., [.env](file:///Users/gowthamrajsrinivasan/Documents/Projects/famoria-1/.env) file or native config).
+
+| Variable Name | Description |
+| :--- | :--- |
+| `FIREBASE_API_KEY` | Firebase API Key |
+| `FIREBASE_AUTH_DOMAIN` | Firebase Auth Domain |
+| `FIREBASE_PROJECT_ID` | Firebase Project ID |
+| `FIREBASE_STORAGE_BUCKET` | Firebase Storage Bucket URL |
+| `FIREBASE_MESSAGING_SENDER_ID` | FCM Sender ID |
+| `FIREBASE_APP_ID` | Firebase App ID |
+
+**Note**: In the web app, these are prefixed with `VITE_`. For mobile, use the standard nomenclature for your framework (e.g., `react-native-dotenv` or `Config` from `react-native-config`).
+
+## 2. Authentication
+
+The application currently supports **Google Authentication**.
+
+- **Provider**: `GoogleAuthProvider`
+- **Scopes**: `https://www.googleapis.com/auth/drive.appdata` (Used for App Data access, potentially for backup or integration features).
+
+**Mobile Implementation Note**:
+Use `@react-native-firebase/auth`. You will need to configure Google Sign-In for Android and iOS in the Firebase Console and your native project settings (SHA-1 keys for Android, URL schemes for iOS).
+
+## 3. Cloud Firestore (Database)
+
+The database structure relies on strict Security Rules to ensure data privacy and integrity.
+
+### Collections & Data Model
+
+| Collection | ID Format | Description | Access Level |
+| :--- | :--- | :--- | :--- |
+| `users` | `uid` | User profiles. | **Read**: Authenticated<br>**Write**: Owner only |
+| `photos` | Auto-ID | Individual photo posts. Contains `likes` array, `commentsCount`. | **Read**: Authenticated<br>**Write**: Owner only<br>**Update**: Interaction (likes) allowed by anyone. |
+| `posts` | Auto-ID | Multi-image posts. Similar structure to videos/photos. | **Read**: Authenticated<br>**Write**: Owner only |
+| `albums` | Auto-ID | Collections of photos. Contains `members` array. | **Read**: Member or Owner<br>**Write/Update**: Owner only |
+| `groups` | Auto-ID | User groups. | **Read**: Authenticated<br>**Write**: Creator |
+| `videos` | Auto-ID | Video posts. | **Read**: Authenticated<br>**Write**: Owner only |
+| `notifications`| Auto-ID | User notifications. | **Read/Write**: Owner only |
+
+### Sub-collections
+- **Comments**: `photos/{id}/comments`, `posts/{id}/comments`, `videos/{id}/comments` and top level `video_comments`.
+    - **Read**: Authenticated users.
+    - **Write**: Authenticated users.
+    - **Update**: Author (text), Anyone (likes).
+
+### Security Rules Highlights
+- **Feed Access**: Most content (`photos`, `posts`, `videos`) is readable by any authenticated user, facilitating a social feed.
+- **Albums & Groups**: Access is restricted to members/owners.
+- **Interactions**: Special rules allow non-owners to update specific fields like `likes` and `commentsCount` without granting full write access.
+
+## 4. Cloud Storage
+
+Used for storing user-uploaded content.
+
+### Storage Structure
+
+| Path Pattern | Content | Access Rules |
+| :--- | :--- | :--- |
+| `/photos/{userId}/{filename}` | User uploaded photos | **R/W**: Authenticated (Reference rules for precise control, storage rules imply broader read) |
+| `/albums/covers/{filename}` | Album cover images | **R/W**: Authenticated users |
+| `/albums/{albumId}/photos/{filename}` | Photos inside albums | **R/W**: Authenticated users |
+| `/videos/{userId}/{filename}` | User uploaded videos | **R/W**: Authenticated users |
+
+**Important**: The application seems to handle encryption/decryption logic on the client side for some assets (referenced in `drive.appdata` scope and "background upload" context in earlier conversations). Verify if images in the public feed are stored unencrypted or if the mobile app needs to share the decryption implementation.
+
+## 5. Cloud Functions
+
+The project uses Cloud Functions for backend logic.
+
+- **Email Delivery Status**:
+    - **Trigger**: `firebase.extensions.firestore-send-email.v1.onComplete`
+    - **Purpose**: Listens for email delivery events from the "Trigger Email" extension and logs success/failure.
+    - **Mobile Impact**: None directly, but useful for debugging invitation flows.
+
+## 6. Recommendations for Mobile Integration
+
+1.  **SDK**: Use `react-native-firebase` for all services (Auth, Firestore, Storage).
+2.  **Navigation**: Ensure your navigation structure mirrors the data hierarchy (Feed -> Post -> Comments).
+3.  **Cache**: Enable Firestore persistence (`firestore().settings({ persistence: true })`) for offline support, which matches the `persistentLocalCache` intent seen in the web codebase.
+4.  **Permissions**:
+    - **Camera/Gallery**: Required for uploading to Storage.
+    - **Google Drive**: If the app uses Drive for backups/keys (suggested by the auth scope), verify the mobile flow for requesting these permissions.
+5.  **Types**: Reuse the TypeScript interfaces from [types.ts](file:///Users/gowthamrajsrinivasan/Documents/Projects/famoria-1/types.ts) (e.g., [User](file:///Users/gowthamrajsrinivasan/Documents/Projects/famoria-1/services/userService.ts#54-71), `Photo`, `Album`) to ensure data consistency between Web and Mobile.
+
+---
+*Created by Antigravity Agent*

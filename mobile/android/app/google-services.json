@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "827033947234",
+    "project_id": "famoria-app",
+    "storage_bucket": "famoria-app.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:827033947234:android:c0d554d5254eb66d2e153b",
+        "android_client_info": {
+          "package_name": "com.famoria.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "827033947234-dummy.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDKhLWuG-n6vZPHtwXT8a8VFxQloKSeCF4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "827033947234-dummy.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
