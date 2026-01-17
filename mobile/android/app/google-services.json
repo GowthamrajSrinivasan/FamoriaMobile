@@ -7,28 +7,43 @@
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:827033947234:android:c0d554d5254eb66d2e153b",
+        "mobilesdk_app_id": "1:827033947234:android:16d731d101d824272e153b",
         "android_client_info": {
           "package_name": "com.famoria.app"
         }
       },
       "oauth_client": [
         {
-          "client_id": "827033947234-dummy.apps.googleusercontent.com",
+          "client_id": "827033947234-0jstv047vo89tug6e01hp0tkseckp0mm.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.famoria.app",
+            "certificate_hash": "dd8204af1297aab3f55c8cca6a5eb8dd82d0b874"
+          }
+        },
+        {
+          "client_id": "827033947234-fmitsk15emtf2noq1t27nfep01dtcs4v.apps.googleusercontent.com",
           "client_type": 3
         }
       ],
       "api_key": [
         {
-          "current_key": "AIzaSyDKhLWuG-n6vZPHtwXT8a8VFxQloKSeCF4"
+          "current_key": "AIzaSyBSGutBSMc-DVpiQHDdQWRWgxEi8yNEBto"
         }
       ],
       "services": {
         "appinvite_service": {
           "other_platform_oauth_client": [
             {
-              "client_id": "827033947234-dummy.apps.googleusercontent.com",
+              "client_id": "827033947234-fmitsk15emtf2noq1t27nfep01dtcs4v.apps.googleusercontent.com",
               "client_type": 3
+            },
+            {
+              "client_id": "827033947234-2ah99boq8l5i2h20i6rop7v0u8l3d0sb.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.famoria.app"
+              }
             }
           ]
         }

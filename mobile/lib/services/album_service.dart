@@ -23,6 +23,21 @@ class AlbumService {
     await _firestore.collection('albums').doc(albumId).set(album.toMap());
   }
 
+  Future<Album> getAlbum(String albumId) async {
+    final doc = await _firestore.collection('albums').doc(albumId).get();
+    if (!doc.exists) {
+      throw Exception('Album not found');
+    }
+    return Album.fromMap(doc.id, doc.data()!);
+  }
+
+  Future<void> updateAlbumCover(String albumId, String imageUrl) async {
+    await _firestore.collection('albums').doc(albumId).update({
+      'coverPhoto': imageUrl,
+      'updatedAt': DateTime.now().millisecondsSinceEpoch,
+    });
+  }
+
   Future<String> uploadAlbumCover(String albumId, File imageFile) async {
     final user = _auth.currentUser;
     if (user == null) {

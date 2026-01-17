@@ -15,7 +15,7 @@ class MemoryService {
       throw Exception('User must be logged in to create a memory');
     }
 
-    await _firestore.collection('memories').doc(memory.id).set(memory.toMap());
+    await _firestore.collection('posts').doc(memory.id).set(memory.toMap());
     
     // Also update the album's photoCount and updatedAt
     await _firestore.collection('albums').doc(memory.albumId).update({
@@ -32,14 +32,27 @@ class MemoryService {
 
     List<String> urls = [];
     for (int i = 0; i < photos.length; i++) {
-      final String path = 'memories/$memoryId/photo_${i}_${DateTime.now().millisecondsSinceEpoch}.jpg';
-      final ref = _storage.ref().child(path);
-      
-      await ref.putFile(photos[i]);
-      final url = await ref.getDownloadURL();
+      final url = await uploadSinglePhoto(user.uid, photos[i]);
       urls.add(url);
     }
     return urls;
+  }
+
+  Future<String> uploadSinglePhoto(String authorId, File photo, [Function(double)? onProgress]) async {
+    final String path = 'photos/$authorId/photo_${DateTime.now().millisecondsSinceEpoch}_${photo.path.split('/').last}';
+    final ref = _storage.ref().child(path);
+    
+    final uploadTask = ref.putFile(photo);
+    
+    if (onProgress != null) {
+      uploadTask.snapshotEvents.listen((TaskSnapshot snapshot) {
+        final progress = snapshot.bytesTransferred / snapshot.totalBytes;
+        onProgress(progress);
+      });
+    }
+
+    await uploadTask;
+    return await ref.getDownloadURL();
   }
 
   Stream<List<Memory>> getMemoriesStream({String? albumId}) {
@@ -48,15 +61,14 @@ class MemoryService {
       return Stream.value([]);
     }
 
-    Query query = _firestore.collection('memories')
-        .where('userId', isEqualTo: user.uid);
+    Query query = _firestore.collection('posts')
+        .where('authorId', isEqualTo: user.uid);
     
     if (albumId != null) {
       query = query.where('albumId', isEqualTo: albumId);
     }
 
-    return query.orderBy('createdAt', descending: true)
-        .snapshots()
+    return query.snapshots()
         .map((snapshot) {
       return snapshot.docs.map((doc) {
         return Memory.fromMap(doc.id, doc.data() as Map<String, dynamic>);

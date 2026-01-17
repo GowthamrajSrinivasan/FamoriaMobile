@@ -4,22 +4,26 @@ class AlbumCard extends StatelessWidget {
   final String title;
   final int photoCount;
   final String? imageUrl;
+  final VoidCallback? onTap;
 
   const AlbumCard({
     super.key,
     required this.title,
     required this.photoCount,
     this.imageUrl,
+    this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
       margin: const EdgeInsets.only(bottom: 20),
       height: 250,
       width: double.infinity,
       decoration: BoxDecoration(
-        color: const Color(0xFFF3F4F6),
+        color: Theme.of(context).colorScheme.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(20),
         image: imageUrl != null && imageUrl!.startsWith('http')
             ? DecorationImage(
@@ -92,6 +96,7 @@ class AlbumCard extends StatelessWidget {
             ),
           ),
         ],
+      ),
       ),
     );
   }

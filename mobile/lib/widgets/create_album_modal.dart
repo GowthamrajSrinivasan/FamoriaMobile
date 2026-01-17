@@ -136,9 +136,9 @@ class _CreateAlbumModalState extends State<CreateAlbumModal> {
       padding: EdgeInsets.only(
         bottom: MediaQuery.of(context).viewInsets.bottom,
       ),
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surface,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
       ),
       child: SingleChildScrollView(
         child: Padding(
@@ -158,12 +158,12 @@ class _CreateAlbumModalState extends State<CreateAlbumModal> {
                   ),
                 ],
               ),
-              const Text(
+              Text(
                 'Create New Album',
                 style: TextStyle(
                   fontSize: 32,
                   fontWeight: FontWeight.w800,
-                  color: Colors.black,
+                  color: Theme.of(context).colorScheme.onSurface,
                   letterSpacing: -0.5,
                 ),
               ),
@@ -174,38 +174,42 @@ class _CreateAlbumModalState extends State<CreateAlbumModal> {
                 'DETAILS',
                 style: TextStyle(
                   fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: Color(0xFF9CA3AF),
-                  letterSpacing: 1.0,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF4B5563), // Darker grey
+                  letterSpacing: 1.2,
                 ),
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: _nameController,
                 enabled: !_isLoading,
-                style: const TextStyle(fontSize: 18, color: Colors.black),
-                decoration: const InputDecoration(
+                style: TextStyle(fontSize: 18, color: Theme.of(context).colorScheme.onSurface),
+                decoration: InputDecoration(
                   hintText: 'Album name',
-                  hintStyle: TextStyle(color: Color(0xFFD1D5DB), fontSize: 18),
-                  enabledBorder: UnderlineInputBorder(
+                  hintStyle: const TextStyle(
+                    color: Color(0xFF9CA3AF), // Darker hint text
+                    fontSize: 18,
+                    fontWeight: FontWeight.w400,
+                  ),
+                  enabledBorder: const UnderlineInputBorder(
                     borderSide: BorderSide(color: Color(0xFFF3F4F6), width: 1.5),
                   ),
                   focusedBorder: UnderlineInputBorder(
-                    borderSide: BorderSide(color: Color(0xFFF97316), width: 2),
+                    borderSide: BorderSide(color: Theme.of(context).primaryColor, width: 2),
                   ),
-                  contentPadding: EdgeInsets.symmetric(vertical: 8),
+                  contentPadding: const EdgeInsets.symmetric(vertical: 8),
                 ),
               ),
               
               const SizedBox(height: 40),
               
               // Cover Photo
-              const Text(
+              Text(
                 'Add a cover photo',
                 style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.w700,
-                  color: Colors.black,
+                  color: Theme.of(context).colorScheme.onSurface,
                 ),
               ),
               const SizedBox(height: 16),
@@ -215,7 +219,7 @@ class _CreateAlbumModalState extends State<CreateAlbumModal> {
                   width: double.infinity,
                   height: 200,
                   decoration: BoxDecoration(
-                    color: const Color(0xFFFFF7F6),
+                    color: const Color(0xFFF0F9FF),
                     borderRadius: BorderRadius.circular(24),
                     image: _selectedImage != null
                         ? DecorationImage(
@@ -226,7 +230,7 @@ class _CreateAlbumModalState extends State<CreateAlbumModal> {
                   ),
                   child: _selectedImage == null
                       ? CustomPaint(
-                          painter: DashedRectPainter(color: const Color(0xFFFFD1CA)),
+                          painter: DashedRectPainter(color: const Color(0xFFB9E6FF)),
                           child: Center(
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.center,
@@ -237,15 +241,15 @@ class _CreateAlbumModalState extends State<CreateAlbumModal> {
                                     color: Colors.white,
                                     shape: BoxShape.circle,
                                   ),
-                                  child: const Icon(Icons.add, color: Color(0xFFF3734E), size: 32),
+                                  child: Icon(Icons.add, color: Theme.of(context).primaryColor, size: 32),
                                 ),
                                 const SizedBox(height: 16),
-                                const Text(
+                                Text(
                                   'Choose a photo',
                                   style: TextStyle(
                                     fontSize: 16,
                                     fontWeight: FontWeight.w600,
-                                    color: Color(0xFFF3734E),
+                                    color: Theme.of(context).primaryColor,
                                   ),
                                 ),
                               ],
@@ -278,12 +282,12 @@ class _CreateAlbumModalState extends State<CreateAlbumModal> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text(
+                  Text(
                     'Shared with',
                     style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.w700,
-                      color: Colors.black,
+                      color: Theme.of(context).colorScheme.onSurface,
                     ),
                   ),
                   Container(
@@ -355,14 +359,14 @@ class _CreateAlbumModalState extends State<CreateAlbumModal> {
               ElevatedButton(
                 onPressed: _isLoading ? null : _createAlbum,
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFFF3734E),
+                  backgroundColor: Theme.of(context).primaryColor,
                   foregroundColor: Colors.white,
                   minimumSize: const Size(double.infinity, 64),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(20),
                   ),
                   elevation: 0,
-                  disabledBackgroundColor: const Color(0xFFF3734E).withValues(alpha: 0.6),
+                  disabledBackgroundColor: Theme.of(context).primaryColor.withValues(alpha: 0.6),
                 ),
                 child: _isLoading 
                   ? const CircularProgressIndicator(color: Colors.white)
@@ -399,8 +403,7 @@ class _CreateAlbumModalState extends State<CreateAlbumModal> {
             label,
             style: TextStyle(
               fontSize: 13,
-              fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-              color: isSelected ? Colors.black : const Color(0xFF9CA3AF),
+            color: isSelected ? Colors.black : const Color(0xFF6B7280), // Darker unselected
             ),
           ),
         ),
@@ -428,15 +431,15 @@ class _CreateAlbumModalState extends State<CreateAlbumModal> {
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     border: Border.all(
-                      color: isSelected ? const Color(0xFFF3734E) : Colors.transparent,
+                      color: isSelected ? Theme.of(context).primaryColor : Colors.transparent,
                       width: 2,
                     ),
                   ),
                   child: CircleAvatar(
                     radius: 28,
-                    backgroundColor: const Color(0xFFF3F4F6),
+                    backgroundColor: const Color(0xFFF0F9FF),
                     backgroundImage: imageUrl != null ? NetworkImage(imageUrl) : null,
-                    child: icon != null ? Icon(icon, color: isSelected ? const Color(0xFFF3734E) : const Color(0xFF9CA3AF), size: 28) : null,
+                    child: icon != null ? Icon(icon, color: isSelected ? Theme.of(context).primaryColor : const Color(0xFF9CA3AF), size: 28) : null,
                   ),
                 ),
               ),
@@ -446,8 +449,8 @@ class _CreateAlbumModalState extends State<CreateAlbumModal> {
                   right: 0,
                   child: Container(
                     padding: const EdgeInsets.all(2),
-                    decoration: const BoxDecoration(
-                      color: Color(0xFFF3734E),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).primaryColor,
                       shape: BoxShape.circle,
                     ),
                     child: const Icon(Icons.check, color: Colors.white, size: 12),
@@ -459,9 +462,9 @@ class _CreateAlbumModalState extends State<CreateAlbumModal> {
           Text(
             name,
             style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-              color: isSelected ? Colors.black : const Color(0xFF9CA3AF),
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: isSelected ? Colors.black : const Color(0xFF6B7280), // Darker unselected
             ),
           ),
         ],

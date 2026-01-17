@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import '../models/album.dart';
 import '../services/album_service.dart';
 import '../widgets/album_card.dart';
-import '../widgets/memory_post_card.dart';
 import '../widgets/create_album_modal.dart';
+import 'album_details_screen.dart';
 
 class AlbumsScreen extends StatefulWidget {
   const AlbumsScreen({super.key});
@@ -14,13 +14,11 @@ class AlbumsScreen extends StatefulWidget {
 
 class _AlbumsScreenState extends State<AlbumsScreen> {
   final AlbumService _albumService = AlbumService();
-  int _selectedCategoryIndex = 0;
-  final List<String> _categories = ['All Albums', 'Vacations', 'Kids', 'Holidays', 'Home', 'Events'];
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -28,14 +26,10 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
             // Header
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 15, 20, 10),
-              child: const Text(
-                'Famoria',
-                style: TextStyle(
-                  color: Color(0xFFFF385C),
-                  fontSize: 26,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.5,
-                ),
+              child: Image.asset(
+                'assets/icon/app_icon.png',
+                height: 32,
+                fit: BoxFit.contain,
               ),
             ),
 
@@ -46,7 +40,7 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
                 height: 50,
                 padding: const EdgeInsets.symmetric(horizontal: 15),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFF1F4F7),
+                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
                   borderRadius: BorderRadius.circular(25),
                 ),
                 child: Row(
@@ -58,7 +52,7 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
                         decoration: InputDecoration(
                           hintText: 'Search your memories...',
                           hintStyle: TextStyle(
-                            color: Colors.grey.shade400,
+                            color: Colors.grey.shade600, // Darker hint
                             fontSize: 15,
                             fontWeight: FontWeight.w400,
                           ),
@@ -75,61 +69,17 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
 
             const SizedBox(height: 20),
 
-            // Category Tabs
-            SizedBox(
-              height: 40,
-              child: ListView.builder(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 15),
-                itemCount: _categories.length,
-                itemBuilder: (context, index) {
-                  final isSelected = _selectedCategoryIndex == index;
-                  return GestureDetector(
-                    onTap: () {
-                      setState(() {
-                        _selectedCategoryIndex = index;
-                      });
-                    },
-                    child: Container(
-                      margin: const EdgeInsets.symmetric(horizontal: 5),
-                      padding: const EdgeInsets.symmetric(horizontal: 15),
-                      decoration: BoxDecoration(
-                        border: Border(
-                          bottom: BorderSide(
-                            color: isSelected ? const Color(0xFFFF385C) : Colors.transparent,
-                            width: 2,
-                          ),
-                        ),
-                      ),
-                      child: Center(
-                        child: Text(
-                          _categories[index],
-                          style: TextStyle(
-                            color: isSelected ? Colors.black : Colors.grey.shade600,
-                            fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                            fontSize: 15,
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-
-            const Divider(height: 1),
-
             const SizedBox(height: 20),
-
-            // Dynamic section header
+            
+            // Header Section
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    _selectedCategoryIndex == 0 ? 'Albums' : _categories[_selectedCategoryIndex],
-                    style: const TextStyle(
+                  const Text(
+                    'Albums',
+                    style: TextStyle(
                       fontSize: 24,
                       fontWeight: FontWeight.w800,
                       letterSpacing: -0.5,
@@ -137,12 +87,10 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    _selectedCategoryIndex == 0 
-                      ? 'Organize your memories by collection'
-                      : 'Memories from ${_categories[_selectedCategoryIndex]}',
+                    'Organize your memories by collection',
                     style: TextStyle(
                       fontSize: 15,
-                      color: Colors.grey.shade500,
+                      color: Colors.grey.shade600,
                       fontWeight: FontWeight.w500,
                     ),
                   ),
@@ -152,30 +100,26 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
 
             const SizedBox(height: 20),
 
-            // Content List (Albums or Memory Posts)
+            // Content List (Albums)
             Expanded(
-              child: _selectedCategoryIndex == 0
-                ? _buildAlbumsList()
-                : _buildCategoryFeed(),
+              child: _buildAlbumsList(),
             ),
           ],
         ),
       ),
-      floatingActionButton: _selectedCategoryIndex == 0 
-        ? FloatingActionButton(
-            onPressed: () {
-              showModalBottomSheet(
-                context: context,
-                isScrollControlled: true,
-                backgroundColor: Colors.transparent,
-                builder: (context) => const CreateAlbumModal(),
-              );
-            },
-            backgroundColor: const Color(0xFFFF385C),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
-            child: const Icon(Icons.add, color: Colors.white, size: 30),
-          )
-        : null,
+      floatingActionButton: FloatingActionButton(
+        onPressed: () {
+          showModalBottomSheet(
+            context: context,
+            isScrollControlled: true,
+            backgroundColor: Colors.transparent,
+            builder: (context) => const CreateAlbumModal(),
+          );
+        },
+        backgroundColor: Theme.of(context).primaryColor,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+        child: const Icon(Icons.add, color: Colors.white, size: 30),
+      ),
     );
   }
 
@@ -184,8 +128,8 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
       stream: _albumService.getAlbumsStream(),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(
-            child: CircularProgressIndicator(color: Color(0xFFFF385C)),
+          return Center(
+            child: CircularProgressIndicator(color: Theme.of(context).primaryColor),
           );
         }
 
@@ -235,61 +179,18 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
               title: album.name,
               photoCount: album.photoCount,
               imageUrl: album.coverPhoto,
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => AlbumDetailsScreen(album: album),
+                  ),
+                );
+              },
             );
           },
         );
       },
-    );
-  }
-
-  Widget _buildCategoryFeed() {
-    // Mock data for specific categories
-    final List<Widget> items = [];
-    
-    if (_categories[_selectedCategoryIndex] == 'Vacations') {
-      items.add(
-        const MemoryPostCard(
-          title: 'Beach Day',
-          location: 'Malibu',
-          date: 'January 10, 2026',
-          imageUrl: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?q=80&w=2073&auto=format&fit=crop',
-          isLiked: false,
-        ),
-      );
-    } else if (_categories[_selectedCategoryIndex] == 'Home') {
-       items.add(
-        const MemoryPostCard(
-          title: 'Cozy Living Room',
-          location: 'Home',
-          date: 'January 5, 2026',
-          imageUrl: 'https://images.unsplash.com/photo-1586023492125-27b2c045efd7?q=80&w=2158&auto=format&fit=crop',
-          isLiked: true,
-        ),
-      );
-    } else {
-      // General placeholder if no specific mock data
-      items.add(
-        Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const SizedBox(height: 50),
-              Icon(Icons.photo_library_outlined, size: 60, color: Colors.grey.shade300),
-              const SizedBox(height: 20),
-              Text(
-                'No memories yet in ${_categories[_selectedCategoryIndex]}',
-                style: TextStyle(color: Colors.grey.shade400, fontSize: 16),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    return ListView(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      physics: const BouncingScrollPhysics(),
-      children: items,
     );
   }
 }

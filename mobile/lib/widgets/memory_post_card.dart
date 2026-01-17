@@ -34,10 +34,14 @@ class MemoryPostCard extends StatelessWidget {
                   return Container(
                     height: 320,
                     decoration: BoxDecoration(
-                      color: Colors.grey[100],
+                      color: Theme.of(context).colorScheme.surfaceContainerHighest,
                       borderRadius: BorderRadius.circular(20),
                     ),
-                    child: Icon(Icons.broken_image_outlined, size: 50, color: Colors.grey.shade300),
+                    child: Icon(
+                      Icons.broken_image_outlined, 
+                      size: 50, 
+                      color: Theme.of(context).colorScheme.onSurfaceVariant.withOpacity(0.3),
+                    ),
                   );
                 },
               ),
@@ -48,8 +52,8 @@ class MemoryPostCard extends StatelessWidget {
               child: Container(
                 height: 40,
                 width: 40,
-                decoration: const BoxDecoration(
-                  color: Colors.white,
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.surface,
                   shape: BoxShape.circle,
                   boxShadow: [
                     BoxShadow(
@@ -62,7 +66,7 @@ class MemoryPostCard extends StatelessWidget {
                 child: Center(
                   child: Icon(
                     isLiked ? Icons.favorite : Icons.favorite_border,
-                    color: isLiked ? const Color(0xFFFF385C) : Colors.grey.shade400,
+                    color: isLiked ? const Color(0xFF2891BF) : Colors.grey.shade400,
                     size: 20,
                   ),
                 ),
@@ -82,14 +86,18 @@ class MemoryPostCard extends StatelessWidget {
         const SizedBox(height: 6),
         Row(
           children: [
-            Icon(Icons.location_on_outlined, size: 16, color: Colors.grey.shade500),
+            Icon(
+              Icons.location_on_outlined, 
+              size: 16, 
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
             const SizedBox(width: 6),
             Text(
               location,
               style: TextStyle(
                 fontSize: 14,
-                color: Colors.grey.shade500,
-                fontWeight: FontWeight.w500,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                fontWeight: FontWeight.w600,
               ),
             ),
           ],
@@ -97,14 +105,18 @@ class MemoryPostCard extends StatelessWidget {
         const SizedBox(height: 4),
         Row(
           children: [
-            Icon(Icons.calendar_month_outlined, size: 16, color: Colors.grey.shade500),
+            Icon(
+              Icons.calendar_month_outlined, 
+              size: 16, 
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
             const SizedBox(width: 6),
             Text(
               date,
               style: TextStyle(
                 fontSize: 14,
-                color: Colors.grey.shade500,
-                fontWeight: FontWeight.w500,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                fontWeight: FontWeight.w600,
               ),
             ),
           ],

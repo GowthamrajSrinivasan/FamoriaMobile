@@ -11,7 +11,7 @@ class Memory {
   final List<String> tags;
   final DateTime createdAt;
   final String createdBy;
-  final String userId;
+  final String authorId;
 
   Memory({
     required this.id,
@@ -24,7 +24,7 @@ class Memory {
     required this.tags,
     required this.createdAt,
     required this.createdBy,
-    required this.userId,
+    required this.authorId,
   });
 
   Map<String, dynamic> toMap() {
@@ -39,7 +39,7 @@ class Memory {
       'tags': tags,
       'createdAt': Timestamp.fromDate(createdAt),
       'createdBy': createdBy,
-      'userId': userId,
+      'authorId': authorId,
     };
   }
 
@@ -55,7 +55,7 @@ class Memory {
       tags: List<String>.from(map['tags'] ?? []),
       createdAt: (map['createdAt'] as Timestamp).toDate(),
       createdBy: map['createdBy'] ?? '',
-      userId: map['userId'] ?? '',
+      authorId: map['authorId'] ?? map['userId'] ?? '',
     );
   }
 }

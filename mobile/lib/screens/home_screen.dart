@@ -16,7 +16,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -24,14 +24,10 @@ class _HomeScreenState extends State<HomeScreen> {
             // App Bar / Logo
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 15, 20, 10),
-              child: const Text(
-                'Famoria',
-                style: TextStyle(
-                  color: Color(0xFFFF385C),
-                  fontSize: 26,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.5,
-                ),
+              child: Image.asset(
+                'assets/icon/app_icon.png',
+                height: 32,
+                fit: BoxFit.contain,
               ),
             ),
             
@@ -42,9 +38,12 @@ class _HomeScreenState extends State<HomeScreen> {
                 height: 50,
                 padding: const EdgeInsets.symmetric(horizontal: 15),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: Theme.of(context).colorScheme.surface,
                   borderRadius: BorderRadius.circular(25),
-                  border: Border.all(color: Colors.grey.shade200, width: 1.5),
+                  border: Border.all(
+                    color: Theme.of(context).colorScheme.outlineVariant, 
+                    width: 1.5,
+                  ),
                   boxShadow: [
                     BoxShadow(
                       color: Colors.black.withValues(alpha: 0.03),
@@ -55,14 +54,18 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
                 child: Row(
                   children: [
-                    Icon(Icons.search, color: Colors.grey.shade400, size: 22),
+                    Icon(
+                      Icons.search, 
+                      color: Theme.of(context).colorScheme.onSurfaceVariant, 
+                      size: 22,
+                    ),
                     const SizedBox(width: 10),
                     Expanded(
                       child: TextField(
                         decoration: InputDecoration(
                           hintText: 'Search your memories...',
                           hintStyle: TextStyle(
-                            color: Colors.grey.shade400,
+                            color: Colors.grey.shade600, // Darker hint
                             fontSize: 15,
                             fontWeight: FontWeight.w400,
                           ),
@@ -102,7 +105,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         '$count moments capturing precious memories',
                         style: TextStyle(
                           fontSize: 15,
-                          color: Colors.grey.shade500,
+                          color: Colors.grey.shade600, // Darker subtitle
                           fontWeight: FontWeight.w500,
                         ),
                       );
@@ -120,7 +123,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 stream: _memoryService.getMemoriesStream(),
                 builder: (context, snapshot) {
                   if (snapshot.connectionState == ConnectionState.waiting) {
-                    return const Center(child: CircularProgressIndicator(color: Color(0xFFFF385C)));
+                    return Center(
+                      child: CircularProgressIndicator(color: Theme.of(context).primaryColor),
+                    );
                   }
 
                   if (snapshot.hasError) {
