@@ -93,6 +93,8 @@ ui-debug.log
 # Mobile
 mobile/build/
 mobile/.dart_tool/
+mobile/.dart_tool
+mobile/.dart_tool/dartpad
 mobile/.flutter-plugins
 mobile/.flutter-plugins-dependencies
 mobile/.packages

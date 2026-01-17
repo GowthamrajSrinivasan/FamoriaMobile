@@ -176,8 +176,8 @@ class _HomeScreenState extends State<HomeScreen> {
                             date: memory.date,
                             imageUrl: memory.photoUrls.isNotEmpty 
                               ? memory.photoUrls.first 
-                              : 'https://images.unsplash.com/photo-1511285560929-80b456fea0bc?q=80&w=2069&auto=format&fit=crop',
-                            isLiked: false, // Could be handled if likes are implemented
+                              : 'https://images.unsplash.com/photo-1511285560929-80b456fea0bc?q=60&w=800&auto=format&fit=crop', // Lowered resolution
+                            isLiked: false,
                           ),
                           const SizedBox(height: 30),
                         ],
