@@ -6,6 +6,7 @@ import '../services/memory_service.dart';
 import '../widgets/create_album_modal.dart';
 import '../widgets/decrypted_image.dart';
 import '../services/decryption_manager.dart';
+import 'photo_viewer_screen.dart';
 
 class AlbumDetailsScreen extends StatefulWidget {
   final Album album;
@@ -137,22 +138,11 @@ class _AlbumDetailsScreenState extends State<AlbumDetailsScreen> {
   }
 
   Widget _buildIndividualView(List<({String url, Memory memory})> entries) {
-    return PageView.builder(
-      controller: _pageController,
-      itemCount: entries.length,
-      onPageChanged: (index) => setState(() => _currentIndex = index),
-      itemBuilder: (context, index) {
-        return InteractiveViewer(
-          child: Center(
-            child: DecryptedImage(
-              imageUrl: entries[index].url,
-              albumId: widget.album.id,
-              fit: BoxFit.contain,
-              placeholder: const Center(child: CircularProgressIndicator(color: Colors.white)),
-            ),
-          ),
-        );
-      },
+    return PhotoViewerScreen(
+      imageUrls: entries.map((e) => e.url).toList(),
+      initialIndex: _currentIndex,
+      albumId: widget.album.id,
+      title: widget.album.name,
     );
   }
 

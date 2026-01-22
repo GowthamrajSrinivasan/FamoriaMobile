@@ -40,8 +40,9 @@ class _AlbumsScreenState extends State<AlbumsScreen> with TickerProviderStateMix
       builder: (context, snapshot) {
         final albums = snapshot.data ?? [];
         
-        // Extract unique categories
-        final categories = ['All', ...albums.map((a) => a.category).toSet()];
+        // Extract unique categories and sort them alphabetically (excluding 'All')
+        final dynamicTabs = albums.map((a) => a.category).toSet().toList()..sort();
+        final categories = ['All', ...dynamicTabs];
         
         // Update TabController if categories changed
         if (categories.length != _categories.length) {
@@ -166,7 +167,7 @@ class _AlbumsScreenState extends State<AlbumsScreen> with TickerProviderStateMix
                 Expanded(
                   child: snapshot.connectionState == ConnectionState.waiting
                       ? Center(child: CircularProgressIndicator(color: Theme.of(context).primaryColor))
-                      : _buildAlbumsList(albums),
+                      : _buildAlbumsList(List.from(albums)..sort((a, b) => b.updatedAt.compareTo(a.updatedAt))),
                 ),
               ],
             ),
@@ -233,17 +234,6 @@ class _AlbumsScreenState extends State<AlbumsScreen> with TickerProviderStateMix
           photoCount: album.photoCount,
           imageUrl: album.coverPhoto,
           onTap: () {
-            if (selectedCategory == 'All') {
-              // Automatically switch to the corresponding category tab
-              final catIndex = _categories.indexOf(album.category);
-              if (catIndex != -1 && catIndex != _tabController.index) {
-                _tabController.animateTo(catIndex);
-                setState(() {}); // Refresh subtitle
-                return;
-              }
-            }
-            
-            // If already in dynamic tab or no category switch needed, go to details
             Navigator.push(
               context,
               MaterialPageRoute(

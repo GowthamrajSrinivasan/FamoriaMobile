@@ -76,7 +76,6 @@ class AlbumService {
     return _firestore
         .collection('albums')
         .where('members', arrayContains: user.uid)
-        .orderBy('updatedAt', descending: true)
         .snapshots()
         .map((snapshot) {
       return snapshot.docs.map((doc) {

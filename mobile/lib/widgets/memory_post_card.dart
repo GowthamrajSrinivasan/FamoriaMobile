@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'decrypted_image.dart';
+import '../screens/photo_viewer_screen.dart';
 
 class MemoryPostCard extends StatelessWidget {
   final String title;
@@ -26,14 +27,29 @@ class MemoryPostCard extends StatelessWidget {
       children: [
         Stack(
           children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(20),
-              child: DecryptedImage(
-                imageUrl: imageUrl,
-                albumId: albumId,
-                height: 320,
-                width: double.infinity,
-                fit: BoxFit.cover,
+            GestureDetector(
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => PhotoViewerScreen(
+                      imageUrls: [imageUrl],
+                      albumId: albumId,
+                      title: title,
+                      subtitle: '$location • $date',
+                    ),
+                  ),
+                );
+              },
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(20),
+                child: DecryptedImage(
+                  imageUrl: imageUrl,
+                  albumId: albumId,
+                  height: 320,
+                  width: double.infinity,
+                  fit: BoxFit.cover,
+                ),
               ),
             ),
             Positioned(

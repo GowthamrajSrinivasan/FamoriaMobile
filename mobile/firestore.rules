@@ -236,6 +236,11 @@ service cloud.firestore {
       allow delete: if request.auth != null && request.auth.uid == resource.data.userId;
     }
 
+    // Allow collection group queries for photos
+    match /{path=**}/photos/{photoId} {
+      allow read: if request.auth != null;
+    }
+
     // Fallback: deny all other access
     match /{document=**} {
       allow read, write: if false;
