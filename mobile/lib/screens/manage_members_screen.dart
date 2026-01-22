@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import '../models/user_profile.dart';
+import '../services/user_service.dart';
 
 class ManageMembersScreen extends StatefulWidget {
   const ManageMembersScreen({super.key});
@@ -8,12 +11,8 @@ class ManageMembersScreen extends StatefulWidget {
 }
 
 class _ManageMembersScreenState extends State<ManageMembersScreen> {
-  final List<Map<String, String>> _members = [
-    {'id': '1', 'name': 'Mom', 'role': 'Admin', 'initials': 'M'},
-    {'id': '2', 'name': 'Dad', 'role': 'Member', 'initials': 'D'},
-    {'id': '3', 'name': 'Sarah', 'role': 'Member', 'initials': 'S'},
-    {'id': '4', 'name': 'James', 'role': 'Member', 'initials': 'J'},
-  ];
+  final UserService _userService = UserService();
+  final String _currentUserId = FirebaseAuth.instance.currentUser?.uid ?? '';
 
   void _inviteMember() {
     showModalBottomSheet(
@@ -96,19 +95,10 @@ class _ManageMembersScreenState extends State<ManageMembersScreen> {
     );
   }
 
-  void _removeMember(int index) {
-    final memberName = _members[index]['name'];
-    if (index == 0) { // Can't remove admin in this mock
-       ScaffoldMessenger.of(context).showSnackBar(
-         const SnackBar(content: Text('Cannot remove the primary Admin')),
-       );
-       return;
-    }
-    setState(() {
-      _members.removeAt(index);
-    });
+  void _removeMember(UserProfile member) {
+    // In a real app, this might involve complex permission logic
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('$memberName removed')),
+      SnackBar(content: Text('Removal of ${member.name} is not implemented in this demo')),
     );
   }
 
@@ -127,34 +117,63 @@ class _ManageMembersScreenState extends State<ManageMembersScreen> {
           onPressed: () => Navigator.pop(context),
         ),
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          children: [
-            ..._members.asMap().entries.map((entry) => _buildMemberCard(entry.key, entry.value)),
-            
-            const SizedBox(height: 32),
-            
-            ElevatedButton.icon(
-              onPressed: _inviteMember,
-              icon: const Icon(Icons.person_add_alt_1),
-              label: const Text('Invite Family Member', style: TextStyle(fontWeight: FontWeight.bold)),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF2891BF),
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 16),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                elevation: 0,
-                minimumSize: const Size(double.infinity, 56),
-              ),
+      body: StreamBuilder<List<UserProfile>>(
+        stream: _userService.getUsersStream(),
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final members = snapshot.data ?? [];
+
+          return SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              children: [
+                if (members.isEmpty)
+                  _buildEmptyState()
+                else
+                  ...members.map((member) => _buildMemberCard(member)),
+                
+                const SizedBox(height: 32),
+                
+                ElevatedButton.icon(
+                  onPressed: _inviteMember,
+                  icon: const Icon(Icons.person_add_alt_1),
+                  label: const Text('Invite Family Member', style: TextStyle(fontWeight: FontWeight.bold)),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF2891BF),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 16),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                    elevation: 0,
+                    minimumSize: const Size(double.infinity, 56),
+                  ),
+                ),
+              ],
             ),
-          ],
-        ),
+          );
+        }
       ),
     );
   }
 
-  Widget _buildMemberCard(int index, Map<String, String> member) {
+  Widget _buildEmptyState() {
+     return Center(
+      child: Column(
+        children: [
+          const SizedBox(height: 60),
+          Icon(Icons.person_outline, size: 80, color: Colors.grey.shade300),
+          const SizedBox(height: 24),
+          const Text('No Members Found', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMemberCard(UserProfile member) {
+    final isMe = member.uid == _currentUserId;
+    final initials = member.name.isNotEmpty ? member.name.substring(0, 1).toUpperCase() : '?';
+
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
       padding: const EdgeInsets.all(16),
@@ -170,11 +189,12 @@ class _ManageMembersScreenState extends State<ManageMembersScreen> {
         children: [
           CircleAvatar(
             radius: 24,
-            backgroundColor: Theme.of(context).primaryColor.withOpacity(0.05),
-            child: Text(
-              member['initials']!,
+            backgroundColor: Theme.of(context).primaryColor.withValues(alpha: 0.05),
+            backgroundImage: member.photoUrl != null ? NetworkImage(member.photoUrl!) : null,
+            child: member.photoUrl == null ? Text(
+              initials,
               style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF2891BF)),
-            ),
+            ) : null,
           ),
           const SizedBox(width: 16),
           Expanded(
@@ -182,19 +202,19 @@ class _ManageMembersScreenState extends State<ManageMembersScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  member['name']!,
+                  isMe ? '${member.name} (You)' : member.name,
                   style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
                 ),
                 Text(
-                  member['role']!,
+                  member.email,
                   style: TextStyle(fontSize: 13, color: Colors.grey.shade600, fontWeight: FontWeight.w500),
                 ),
               ],
             ),
           ),
-          if (index != 0)
+          if (!isMe)
             IconButton(
-              onPressed: () => _removeMember(index),
+              onPressed: () => _removeMember(member),
               icon: const Icon(Icons.person_remove_outlined, color: Colors.grey, size: 22),
             ),
         ],

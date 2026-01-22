@@ -48,7 +48,9 @@ class _UploadProgressWidgetState extends State<UploadProgressWidget> {
                       const Icon(Icons.cloud_upload_outlined, color: Colors.white, size: 20),
                       const SizedBox(width: 10),
                       Text(
-                        'Uploading ${provider.currentFileIndex} of ${provider.totalFiles}',
+                        provider.pendingTasks > 0 
+                          ? 'Wait: ${provider.pendingTasks + 1} tasks' 
+                          : 'Processing...',
                         style: const TextStyle(
                           color: Colors.white,
                           fontWeight: FontWeight.w800,
@@ -115,7 +117,7 @@ class _UploadProgressWidgetState extends State<UploadProgressWidget> {
                                 children: [
                                   Expanded(
                                     child: Text(
-                                      provider.currentFileName ?? 'Preparing...',
+                                      provider.currentTaskTitle,
                                       style: TextStyle(
                                         fontWeight: FontWeight.w700,
                                         fontSize: 14,
@@ -153,7 +155,13 @@ class _UploadProgressWidgetState extends State<UploadProgressWidget> {
                               // Status Message
                               Row(
                                 children: [
-                                  const Icon(Icons.camera_alt, size: 12, color: Colors.grey),
+                                  Icon(
+                                    provider.currentTaskTitle.contains('Album') 
+                                      ? Icons.folder_open 
+                                      : Icons.camera_alt, 
+                                    size: 12, 
+                                    color: Colors.grey
+                                  ),
                                   const SizedBox(width: 4),
                                   Text(
                                     provider.statusMessage,

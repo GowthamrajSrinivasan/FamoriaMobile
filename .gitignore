@@ -93,8 +93,6 @@ ui-debug.log
 # Mobile
 mobile/build/
 mobile/.dart_tool/
-mobile/.dart_tool
-mobile/.dart_tool/dartpad
 mobile/.flutter-plugins
 mobile/.flutter-plugins-dependencies
 mobile/.packages
@@ -102,6 +100,11 @@ mobile/pubspec.lock
 mobile/analysis.txt
 mobile/analysis_blue.txt
 mobile/lib/generated/
+
+# Explicitly exclude generated files that might be tracked
+mobile/.dart_tool/package_config.json
+mobile/.dart_tool/package_graph.json
+mobile/.dart_tool/dartpad/web_plugin_registrant.dart
 
 mobile/ios/Flutter/Flutter.framework/Flutter
 mobile/ios/Flutter/Flutter.podspec

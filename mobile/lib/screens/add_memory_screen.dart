@@ -27,9 +27,8 @@ class _AddMemoryScreenState extends State<AddMemoryScreen> {
   final AlbumService _albumService = AlbumService();
   final ImagePicker _picker = ImagePicker();
   
-  List<File> _selectedImages = [];
+  final List<File> _selectedImages = [];
   Album? _selectedAlbum;
-  bool _isLoading = false;
   DateTime _selectedDate = DateTime.now();
 
   @override
@@ -39,8 +38,6 @@ class _AddMemoryScreenState extends State<AddMemoryScreen> {
   }
 
   Future<void> _pickImages() async {
-    if (_isLoading) return;
-    
     try {
       final List<XFile> images = await _picker.pickMultiImage(
         imageQuality: 70,
@@ -160,7 +157,7 @@ class _AddMemoryScreenState extends State<AddMemoryScreen> {
         backgroundColor: Theme.of(context).scaffoldBackgroundColor,
         elevation: 0,
         leading: IconButton(
-          onPressed: _isLoading ? null : () => Navigator.pop(context),
+          onPressed: () => Navigator.pop(context),
           icon: const Icon(Icons.arrow_back_ios_new, color: Colors.black, size: 22),
         ),
         title: Text(
@@ -198,7 +195,7 @@ class _AddMemoryScreenState extends State<AddMemoryScreen> {
                 constraints: const BoxConstraints(minHeight: 180),
                 padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
-                  color: Theme.of(context).primaryColor.withOpacity(0.05),
+                  color: Theme.of(context).primaryColor.withValues(alpha: 0.05),
                   borderRadius: BorderRadius.circular(24),
                 ),
                 child: _selectedImages.isEmpty 
@@ -350,7 +347,7 @@ class _AddMemoryScreenState extends State<AddMemoryScreen> {
             _buildModernTextField(
               controller: _titleController,
               hintText: 'Title of this memory',
-              enabled: !_isLoading,
+              enabled: true,
             ),
             const SizedBox(height: 24),
             Row(
@@ -359,7 +356,7 @@ class _AddMemoryScreenState extends State<AddMemoryScreen> {
                   child: _buildModernTextField(
                     controller: _locationController,
                     hintText: 'Location',
-                    enabled: !_isLoading,
+                    enabled: true,
                     icon: Icons.location_on_outlined,
                   ),
                 ),
@@ -368,7 +365,7 @@ class _AddMemoryScreenState extends State<AddMemoryScreen> {
                   child: _buildModernTextField(
                     controller: _dateController,
                     hintText: 'Date',
-                    enabled: !_isLoading,
+                    enabled: true,
                     readOnly: true,
                     onTap: () => _selectDate(context),
                     icon: Icons.calendar_today_outlined,
@@ -380,7 +377,7 @@ class _AddMemoryScreenState extends State<AddMemoryScreen> {
             _buildModernTextField(
               controller: _descriptionController,
               hintText: 'Tell us more...',
-              enabled: !_isLoading,
+              enabled: true,
               maxLines: 3,
             ),
             
@@ -388,7 +385,7 @@ class _AddMemoryScreenState extends State<AddMemoryScreen> {
             
             // Post Button
             ElevatedButton(
-              onPressed: _isLoading ? null : _uploadMemory,
+              onPressed: _uploadMemory,
               style: ElevatedButton.styleFrom(
                 backgroundColor: Theme.of(context).primaryColor,
                 foregroundColor: Colors.white,
@@ -399,15 +396,13 @@ class _AddMemoryScreenState extends State<AddMemoryScreen> {
                 elevation: 0,
                 disabledBackgroundColor: Theme.of(context).primaryColor.withValues(alpha: 0.6),
               ),
-              child: _isLoading 
-                ? const CircularProgressIndicator(color: Colors.white)
-                : const Text(
-                    'Post Memory',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
+              child: const Text(
+                'Post Memory',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
             ),
             const SizedBox(height: 32),
           ],

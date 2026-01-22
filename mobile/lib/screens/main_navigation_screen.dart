@@ -51,7 +51,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
             onTap: _onItemTapped,
             type: BottomNavigationBarType.fixed,
             selectedItemColor: Theme.of(context).primaryColor,
-            unselectedItemColor: Theme.of(context).colorScheme.onSurfaceVariant.withOpacity(0.6),
+            unselectedItemColor: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.6),
             showUnselectedLabels: true,
             items: const [
               BottomNavigationBarItem(

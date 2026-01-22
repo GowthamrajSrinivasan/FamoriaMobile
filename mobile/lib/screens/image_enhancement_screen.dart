@@ -4,8 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 // import 'package:flutter_super_resolution/flutter_super_resolution.dart';
 // import 'package:path_provider/path_provider.dart';
-import 'dart:typed_data';
-import 'dart:ui' as ui;
 
 class ImageEnhancementScreen extends StatefulWidget {
   const ImageEnhancementScreen({super.key});
@@ -41,13 +39,6 @@ class _ImageEnhancementScreenState extends State<ImageEnhancementScreen> {
     }
   }
 
-  Future<ui.Image> _bytesToImage(Uint8List bytes) async {
-    final Completer<ui.Image> completer = Completer();
-    ui.decodeImageFromList(bytes, (ui.Image img) {
-      return completer.complete(img);
-    });
-    return completer.future;
-  }
 
   Future<void> _enhanceImage() async {
     if (_originalImage == null || _isProcessing) return;
@@ -155,7 +146,7 @@ class _ImageEnhancementScreenState extends State<ImageEnhancementScreen> {
           Container(
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
-              color: Theme.of(context).primaryColor.withOpacity(0.05),
+              color: Theme.of(context).primaryColor.withValues(alpha: 0.05),
               shape: BoxShape.circle,
             ),
             child: const Icon(Icons.auto_fix_high_outlined, size: 60, color: Color(0xFF2891BF)),

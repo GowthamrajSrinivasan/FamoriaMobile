@@ -55,7 +55,12 @@ dependencies:
   # URL launcher
   url_launcher: ^6.3.0
   flutter_svg: ^2.2.3
-  google_sign_in: ^6.2.2
+  google_sign_in: ^6.3.0
+  cryptography: ^2.7.0
+  flutter_secure_storage: ^9.2.2
+  googleapis: ^13.2.0
+  extension_google_sign_in_as_googleapis_auth: ^2.0.13
+  uuid: ^4.4.0
 
 dev_dependencies:
   flutter_test:

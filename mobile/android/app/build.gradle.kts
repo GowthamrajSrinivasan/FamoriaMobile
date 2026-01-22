@@ -43,3 +43,8 @@ android {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // Required for App Check debug provider on Android emulators
+    implementation("com.google.firebase:firebase-appcheck-debug:18.0.0")
+}

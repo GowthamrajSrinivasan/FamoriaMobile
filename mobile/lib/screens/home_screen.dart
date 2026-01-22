@@ -12,6 +12,14 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   final MemoryService _memoryService = MemoryService();
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -62,6 +70,12 @@ class _HomeScreenState extends State<HomeScreen> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: TextField(
+                        controller: _searchController,
+                        onChanged: (value) {
+                          setState(() {
+                            _searchQuery = value.toLowerCase();
+                          });
+                        },
                         decoration: InputDecoration(
                           hintText: 'Search your memories...',
                           hintStyle: TextStyle(
@@ -132,7 +146,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     return Center(child: Text('Error: ${snapshot.error}'));
                   }
 
-                  final memories = snapshot.data ?? [];
+                  final memories = (snapshot.data ?? []).where((m) {
+                    if (_searchQuery.isEmpty) return true;
+                    return m.title.toLowerCase().contains(_searchQuery) ||
+                           m.location.toLowerCase().contains(_searchQuery);
+                  }).toList();
 
                   if (memories.isEmpty) {
                     return Center(

@@ -43,7 +43,7 @@ class _FirebaseVerificationScreenState extends State<FirebaseVerificationScreen>
     return Scaffold(
       appBar: AppBar(
         title: const Text('Firebase Verification'),
-        backgroundColor: Theme.of(context).colorScheme.inversePrimary,
+        backgroundColor: Theme.of(context).primaryColor.withAlpha(25), // Changed to primaryColor with alpha
       ),
       body: Center(
         child: SingleChildScrollView(
@@ -69,7 +69,7 @@ class _FirebaseVerificationScreenState extends State<FirebaseVerificationScreen>
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: (_isConnected ? Colors.green : Colors.red).withOpacity(0.1),
+                  color: (_isConnected ? Colors.green : Colors.red).withAlpha(25), // Replaced withOpacity with withAlpha
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(

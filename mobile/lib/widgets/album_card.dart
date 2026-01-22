@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'decrypted_image.dart';
 
 class AlbumCard extends StatelessWidget {
   final String title;
@@ -25,15 +26,19 @@ class AlbumCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(20),
-        image: imageUrl != null && imageUrl!.startsWith('http')
-            ? DecorationImage(
-                image: NetworkImage(imageUrl!),
-                fit: BoxFit.cover,
-              )
-            : null,
       ),
       child: Stack(
         children: [
+          if (imageUrl != null && imageUrl!.startsWith('http'))
+            Positioned.fill(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(20),
+                child: DecryptedImage(
+                  imageUrl: imageUrl!,
+                  fit: BoxFit.cover,
+                ),
+              ),
+            ),
           if (imageUrl == null || !imageUrl!.startsWith('http'))
             Center(
               child: Icon(

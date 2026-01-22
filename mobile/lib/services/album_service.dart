@@ -23,9 +23,13 @@ class AlbumService {
     await _firestore.collection('albums').doc(albumId).set(album.toMap());
   }
 
+  Future<void> updateAlbum(Album album) async {
+    await _firestore.collection('albums').doc(album.id).update(album.toMap());
+  }
+
   Future<Album> getAlbum(String albumId) async {
     final doc = await _firestore.collection('albums').doc(albumId).get();
-    if (!doc.exists) {
+    if (!doc.exists || doc.data() == null) {
       throw Exception('Album not found');
     }
     return Album.fromMap(doc.id, doc.data()!);

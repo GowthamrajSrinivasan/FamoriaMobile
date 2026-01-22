@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../services/auth_service.dart';
+import '../services/memory_service.dart';
+import '../services/album_service.dart';
 import 'manage_groups_screen.dart';
 import 'manage_members_screen.dart';
 
@@ -92,9 +94,15 @@ class ProfileScreen extends StatelessWidget {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceAround,
                         children: [
-                          _buildStatItem('8', 'Photos'),
-                          _buildStatItem('6', 'Albums'),
-                          _buildStatItem('4', 'Favorites'),
+                          StreamBuilder(
+                            stream: authService.currentUser != null ? MemoryService().getMemoriesStream() : Stream.value([]),
+                            builder: (context, snapshot) => _buildStatItem('${snapshot.data?.length ?? 0}', 'Photos'),
+                          ),
+                          StreamBuilder(
+                            stream: authService.currentUser != null ? AlbumService().getAlbumsStream() : Stream.value([]),
+                            builder: (context, snapshot) => _buildStatItem('${snapshot.data?.length ?? 0}', 'Albums'),
+                          ),
+                          _buildStatItem('0', 'Favorites'), // Favorites logic pending
                         ],
                       ),
                     ],

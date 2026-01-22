@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'decrypted_image.dart';
 
 class MemoryPostCard extends StatelessWidget {
   final String title;
@@ -25,25 +26,11 @@ class MemoryPostCard extends StatelessWidget {
           children: [
             ClipRRect(
               borderRadius: BorderRadius.circular(20),
-              child: Image.network(
-                imageUrl,
+              child: DecryptedImage(
+                imageUrl: imageUrl,
                 height: 320,
                 width: double.infinity,
                 fit: BoxFit.cover,
-                errorBuilder: (context, error, stackTrace) {
-                  return Container(
-                    height: 320,
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Icon(
-                      Icons.broken_image_outlined, 
-                      size: 50, 
-                      color: Theme.of(context).colorScheme.onSurfaceVariant.withOpacity(0.3),
-                    ),
-                  );
-                },
               ),
             ),
             Positioned(

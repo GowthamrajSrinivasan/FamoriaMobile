@@ -12,6 +12,7 @@ class Memory {
   final DateTime createdAt;
   final String createdBy;
   final String authorId;
+  final String? familyGroupId;
 
   Memory({
     required this.id,
@@ -25,6 +26,7 @@ class Memory {
     required this.createdAt,
     required this.createdBy,
     required this.authorId,
+    this.familyGroupId,
   });
 
   Map<String, dynamic> toMap() {
@@ -40,22 +42,40 @@ class Memory {
       'createdAt': Timestamp.fromDate(createdAt),
       'createdBy': createdBy,
       'authorId': authorId,
+      'familyGroupId': familyGroupId,
     };
   }
 
   factory Memory.fromMap(String id, Map<String, dynamic> map) {
+    // Handle createdAt which might be Timestamp or int or missing
+    DateTime createdAtDate;
+    final dynamic rawCreatedAt = map['createdAt'];
+    if (rawCreatedAt is Timestamp) {
+      createdAtDate = rawCreatedAt.toDate();
+    } else if (rawCreatedAt is int) {
+      createdAtDate = DateTime.fromMillisecondsSinceEpoch(rawCreatedAt);
+    } else {
+      createdAtDate = DateTime.now();
+    }
+
+    // Handle photoUrls which might be under 'images' or 'urls'
+    final List<String> photoUrls = List<String>.from(
+      map['photoUrls'] ?? map['images'] ?? map['urls'] ?? []
+    );
+
     return Memory(
       id: map['id'] ?? id,
       albumId: map['albumId'] ?? '',
-      title: map['title'] ?? '',
+      title: map['title'] ?? map['name'] ?? '',
       location: map['location'] ?? '',
       date: map['date'] ?? '',
       description: map['description'] ?? '',
-      photoUrls: List<String>.from(map['photoUrls'] ?? []),
+      photoUrls: photoUrls,
       tags: List<String>.from(map['tags'] ?? []),
-      createdAt: (map['createdAt'] as Timestamp).toDate(),
-      createdBy: map['createdBy'] ?? '',
-      authorId: map['authorId'] ?? map['userId'] ?? '',
+      createdAt: createdAtDate,
+      createdBy: map['createdBy'] ?? map['authorId'] ?? map['userId'] ?? '',
+      authorId: map['authorId'] ?? map['userId'] ?? map['createdBy'] ?? '',
+      familyGroupId: map['familyGroupId'],
     );
   }
 }

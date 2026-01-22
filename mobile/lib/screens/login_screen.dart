@@ -92,12 +92,13 @@ class _LoginScreenState extends State<LoginScreen> {
                   OutlinedButton.icon(
                     onPressed: _isLoading ? null : () async {
                       setState(() => _isLoading = true);
+                      final messenger = ScaffoldMessenger.of(context);
                       try {
                         final authService = Provider.of<AuthService>(context, listen: false);
                         await authService.signInWithGoogle();
                       } catch (e) {
                         if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
+                          messenger.showSnackBar(
                             SnackBar(
                               content: Text('Google Sign-In failed: ${e.toString()}'),
                               backgroundColor: Colors.red,

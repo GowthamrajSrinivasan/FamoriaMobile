@@ -1,13 +1,18 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:provider/provider.dart';
+import '../providers/upload_provider.dart';
 import '../models/album.dart';
-import '../services/album_service.dart';
+import '../models/user_profile.dart';
+import '../models/group.dart';
+import '../services/user_service.dart';
+import '../services/group_service.dart';
 
 class CreateAlbumModal extends StatefulWidget {
-  const CreateAlbumModal({super.key});
+  final Album? album;
+  const CreateAlbumModal({super.key, this.album});
 
   @override
   State<CreateAlbumModal> createState() => _CreateAlbumModalState();
@@ -15,30 +20,35 @@ class CreateAlbumModal extends StatefulWidget {
 
 class _CreateAlbumModalState extends State<CreateAlbumModal> {
   final TextEditingController _nameController = TextEditingController();
-  final AlbumService _albumService = AlbumService();
   final ImagePicker _picker = ImagePicker();
+  final UserService _userService = UserService();
+  final GroupService _groupService = GroupService();
   
   File? _selectedImage;
-  bool _isLoading = false;
   bool _isGroupsSelected = true;
+  String _selectedCategory = 'General';
+  Set<String> _selectedIds = {};
+
+  final List<String> _categories = [
+    'General',
+    'Vacations',
+    'Family',
+    'Friends',
+    'Special Events',
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.album != null) {
+      _nameController.text = widget.album!.name;
+      _selectedCategory = widget.album!.category;
+      _selectedIds = widget.album!.members.toSet();
+      // Current user is always implicit but for editing we keep track of what's stored
+    }
+  }
   
-  // Mock members for the "Shared with" section
-  final List<Map<String, dynamic>> _members = [
-    {'id': 'mem_1', 'name': 'Mom', 'selected': true, 'image': 'https://i.pravatar.cc/150?u=mom'},
-    {'id': 'mem_2', 'name': 'Dad', 'selected': false, 'image': 'https://i.pravatar.cc/150?u=dad'},
-    {'id': 'mem_3', 'name': 'Sarah', 'selected': true, 'image': 'https://i.pravatar.cc/150?u=sarah'},
-  ];
-
-  // Mock groups for the "Shared with" section
-  final List<Map<String, dynamic>> _groups = [
-    {'id': 'group_1', 'name': 'Family', 'selected': true, 'icon': Icons.family_restroom},
-    {'id': 'group_2', 'name': 'Work', 'selected': false, 'icon': Icons.work},
-    {'id': 'group_3', 'name': 'Friends', 'selected': false, 'icon': Icons.people},
-  ];
-
   Future<void> _pickImage() async {
-    if (_isLoading) return;
-    
     try {
       final XFile? image = await _picker.pickImage(
         source: ImageSource.gallery,
@@ -68,64 +78,60 @@ class _CreateAlbumModalState extends State<CreateAlbumModal> {
       return;
     }
 
-    setState(() => _isLoading = true);
-
     try {
       final user = FirebaseAuth.instance.currentUser;
       if (user == null) throw Exception('Not authenticated');
 
-      final selectedIds = <String>[];
-      
-      // Add selected members
-      selectedIds.addAll(_members
-          .where((m) => m['selected'] == true)
-          .map((m) => m['id'] as String));
-          
-      // Add selected groups
-      selectedIds.addAll(_groups
-          .where((g) => g['selected'] == true)
-          .map((g) => g['id'] as String));
+      final members = _selectedIds.isEmpty ? [user.uid] : [user.uid, ..._selectedIds];
 
-      final now = DateTime.now();
-      final albumId = FirebaseFirestore.instance.collection('albums').doc().id;
-
-      String? coverUrl;
-      if (_selectedImage != null) {
-        coverUrl = await _albumService.uploadAlbumCover(albumId, _selectedImage!);
-      }
-
-      final album = Album(
-        id: albumId,
-        name: name,
-        coverPhoto: coverUrl,
-        description: '',
-        createdBy: user.uid,
-        userId: user.uid,
-        members: selectedIds.isEmpty ? [user.uid] : [user.uid, ...selectedIds],
-        createdAt: now,
-        updatedAt: now.millisecondsSinceEpoch,
-        photoCount: 0,
-        privacy: 'family',
-        masterKeyId: 'FAMILY_MASTER_KEY',
-      );
-
-      await _albumService.createAlbum(album);
-
-      if (mounted) {
-        Navigator.pop(context);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Album created successfully!')),
+      if (widget.album != null) {
+        // Update existing album
+        final updatedAlbum = Album(
+          id: widget.album!.id,
+          name: name,
+          coverPhoto: widget.album!.coverPhoto, // Keep old cover unless updated by task
+          description: widget.album!.description,
+          createdBy: widget.album!.createdBy,
+          userId: widget.album!.userId,
+          members: members.toSet().toList(),
+          createdAt: widget.album!.createdAt,
+          updatedAt: DateTime.now().millisecondsSinceEpoch,
+          photoCount: widget.album!.photoCount,
+          privacy: widget.album!.privacy,
+          category: _selectedCategory,
+          masterKeyId: widget.album!.masterKeyId,
         );
+
+        context.read<UploadProvider>().addUpdateAlbumTask(updatedAlbum, _selectedImage);
+        
+        if (mounted) {
+          Navigator.pop(context);
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Album update queued in background')),
+          );
+        }
+      } else {
+        // Create new album
+        context.read<UploadProvider>().addCreateAlbumTask(
+          name: name,
+          coverImage: _selectedImage,
+          members: members.toSet().toList(),
+          userId: user.uid,
+          category: _selectedCategory,
+        );
+
+        if (mounted) {
+          Navigator.pop(context);
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Album creation queued in background')),
+          );
+        }
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error creating album: $e')),
+          SnackBar(content: Text('Error: $e')),
         );
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _isLoading = false);
       }
     }
   }
@@ -153,13 +159,13 @@ class _CreateAlbumModalState extends State<CreateAlbumModal> {
                 children: [
                    const SizedBox(width: 24),
                   IconButton(
-                    onPressed: _isLoading ? null : () => Navigator.pop(context),
+                    onPressed: () => Navigator.pop(context),
                     icon: const Icon(Icons.close, color: Colors.black, size: 28),
                   ),
                 ],
               ),
               Text(
-                'Create New Album',
+                widget.album != null ? 'Edit Album' : 'Create New Album',
                 style: TextStyle(
                   fontSize: 32,
                   fontWeight: FontWeight.w800,
@@ -182,7 +188,7 @@ class _CreateAlbumModalState extends State<CreateAlbumModal> {
               const SizedBox(height: 12),
               TextField(
                 controller: _nameController,
-                enabled: !_isLoading,
+                enabled: true,
                 style: TextStyle(fontSize: 18, color: Theme.of(context).colorScheme.onSurface),
                 decoration: InputDecoration(
                   hintText: 'Album name',
@@ -278,6 +284,44 @@ class _CreateAlbumModalState extends State<CreateAlbumModal> {
               
               const SizedBox(height: 40),
               
+              // Category Selection
+              Text(
+                'Category',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  color: Theme.of(context).colorScheme.onSurface,
+                ),
+              ),
+              const SizedBox(height: 12),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: _categories.map((cat) {
+                    final isSel = _selectedCategory == cat;
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 12),
+                      child: ChoiceChip(
+                        label: Text(cat),
+                        selected: isSel,
+                        onSelected: (selected) {
+                          if (selected) {
+                            setState(() => _selectedCategory = cat);
+                          }
+                        },
+                        selectedColor: Theme.of(context).primaryColor,
+                        labelStyle: TextStyle(
+                          color: isSel ? Colors.white : Colors.black,
+                          fontWeight: isSel ? FontWeight.bold : FontWeight.normal,
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+              
+              const SizedBox(height: 40),
+              
               // Shared with Header & Toggle
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -307,57 +351,13 @@ class _CreateAlbumModalState extends State<CreateAlbumModal> {
                 ],
               ),
               const SizedBox(height: 16),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    if (_isGroupsSelected)
-                      ..._groups.map((group) => _buildSelectionItem(
-                        name: group['name'],
-                        isSelected: group['selected'],
-                        onTap: () => setState(() => group['selected'] = !group['selected']),
-                        icon: group['icon'],
-                      ))
-                    else
-                      ..._members.map((member) => _buildSelectionItem(
-                        name: member['name'],
-                        isSelected: member['selected'],
-                        onTap: () => setState(() => member['selected'] = !member['selected']),
-                        imageUrl: member['image'],
-                      )),
-                    
-                    // Invite Button
-                    Column(
-                      children: [
-                        Container(
-                          width: 60,
-                          height: 60,
-                          decoration: const BoxDecoration(
-                            color: Color(0xFFF3F4F6),
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(Icons.person_add_outlined, color: Color(0xFF9CA3AF)),
-                        ),
-                        const SizedBox(height: 8),
-                        const Text(
-                          'Invite',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                            color: Color(0xFF9CA3AF),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
+              _buildSharedSection(),
               
               const SizedBox(height: 48),
               
               // Create Button
               ElevatedButton(
-                onPressed: _isLoading ? null : _createAlbum,
+                onPressed: _createAlbum,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Theme.of(context).primaryColor,
                   foregroundColor: Colors.white,
@@ -368,21 +368,121 @@ class _CreateAlbumModalState extends State<CreateAlbumModal> {
                   elevation: 0,
                   disabledBackgroundColor: Theme.of(context).primaryColor.withValues(alpha: 0.6),
                 ),
-                child: _isLoading 
-                  ? const CircularProgressIndicator(color: Colors.white)
-                  : const Text(
-                      'Create Album',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
+                child: Text(
+                  widget.album != null ? 'Save Changes' : 'Create Album',
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
               ),
               const SizedBox(height: 12),
             ],
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildSharedSection() {
+    if (_isGroupsSelected) {
+      return StreamBuilder<List<Group>>(
+        stream: _groupService.getGroupsStream(),
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Padding(
+              padding: EdgeInsets.symmetric(vertical: 20),
+              child: Center(child: CircularProgressIndicator()),
+            );
+          }
+          final groups = snapshot.data ?? [];
+          return SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ...groups.map((group) => _buildSelectionItem(
+                  id: group.id,
+                  name: group.name,
+                  isSelected: _selectedIds.contains(group.id),
+                  onTap: () => setState(() {
+                    if (_selectedIds.contains(group.id)) {
+                      _selectedIds.remove(group.id);
+                    } else {
+                      _selectedIds.add(group.id);
+                    }
+                  }),
+                  icon: Icons.people,
+                )),
+                _buildInviteButton(),
+              ],
+            ),
+          );
+        },
+      );
+    } else {
+      return StreamBuilder<List<UserProfile>>(
+        stream: _userService.getUsersStream(),
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Padding(
+              padding: EdgeInsets.symmetric(vertical: 20),
+              child: Center(child: CircularProgressIndicator()),
+            );
+          }
+          final users = snapshot.data ?? [];
+          final currentUserId = FirebaseAuth.instance.currentUser?.uid;
+          final otherUsers = users.where((u) => u.uid != currentUserId).toList();
+
+          return SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ...otherUsers.map((user) => _buildSelectionItem(
+                  id: user.uid,
+                  name: user.name,
+                  isSelected: _selectedIds.contains(user.uid),
+                  onTap: () => setState(() {
+                    if (_selectedIds.contains(user.uid)) {
+                      _selectedIds.remove(user.uid);
+                    } else {
+                      _selectedIds.add(user.uid);
+                    }
+                  }),
+                  imageUrl: user.photoUrl,
+                )),
+                _buildInviteButton(),
+              ],
+            ),
+          );
+        },
+      );
+    }
+  }
+
+  Widget _buildInviteButton() {
+     return Column(
+      children: [
+        Container(
+          width: 60,
+          height: 60,
+          decoration: const BoxDecoration(
+            color: Color(0xFFF3F4F6),
+            shape: BoxShape.circle,
+          ),
+          child: const Icon(Icons.person_add_outlined, color: Color(0xFF9CA3AF)),
+        ),
+        const SizedBox(height: 8),
+        const Text(
+          'Invite',
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w500,
+            color: Color(0xFF9CA3AF),
+          ),
+        ),
+      ],
     );
   }
 
@@ -412,12 +512,15 @@ class _CreateAlbumModalState extends State<CreateAlbumModal> {
   }
 
   Widget _buildSelectionItem({
+    required String id,
     required String name,
     required bool isSelected,
     required VoidCallback onTap,
     IconData? icon,
     String? imageUrl,
   }) {
+    final initials = name.isNotEmpty ? name.substring(0, 1).toUpperCase() : '?';
+    
     return Padding(
       padding: const EdgeInsets.only(right: 20),
       child: Column(
@@ -439,7 +542,11 @@ class _CreateAlbumModalState extends State<CreateAlbumModal> {
                     radius: 28,
                     backgroundColor: const Color(0xFFF0F9FF),
                     backgroundImage: imageUrl != null ? NetworkImage(imageUrl) : null,
-                    child: icon != null ? Icon(icon, color: isSelected ? Theme.of(context).primaryColor : const Color(0xFF9CA3AF), size: 28) : null,
+                    child: imageUrl == null 
+                        ? (icon != null 
+                            ? Icon(icon, color: isSelected ? Theme.of(context).primaryColor : const Color(0xFF9CA3AF), size: 28)
+                            : Text(initials, style: TextStyle(color: Theme.of(context).primaryColor, fontWeight: FontWeight.bold)))
+                        : null,
                   ),
                 ),
               ),
@@ -459,12 +566,18 @@ class _CreateAlbumModalState extends State<CreateAlbumModal> {
             ],
           ),
           const SizedBox(height: 8),
-          Text(
-            name,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: isSelected ? Colors.black : const Color(0xFF6B7280), // Darker unselected
+          SizedBox(
+            width: 70,
+            child: Text(
+              name,
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: isSelected ? Colors.black : const Color(0xFF6B7280),
+              ),
             ),
           ),
         ],

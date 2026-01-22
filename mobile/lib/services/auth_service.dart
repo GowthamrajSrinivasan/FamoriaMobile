@@ -2,13 +2,21 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:flutter/foundation.dart';
+import 'package:googleapis/drive/v3.dart' as drive;
+import 'encryption_service.dart';
 
 class AuthService extends ChangeNotifier {
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   final GoogleSignIn _googleSignIn = GoogleSignIn(
     serverClientId: '827033947234-fmitsk15emtf2noq1t27nfep01dtcs4v.apps.googleusercontent.com',
+    scopes: [
+      drive.DriveApi.driveAppdataScope,
+      'email',
+      'profile',
+    ],
   );
+  final EncryptionService _encryptionService = EncryptionService();
 
   User? get currentUser => _auth.currentUser;
 
@@ -36,6 +44,8 @@ class AuthService extends ChangeNotifier {
       // Create/Update user document in Firestore
       if (userCredential.user != null) {
         await _updateUserDocument(userCredential.user!, googleUser.displayName);
+        // Handle FMK Retrieval/Sync
+        await _handleFMKSync();
       }
 
       notifyListeners();
@@ -91,6 +101,27 @@ class AuthService extends ChangeNotifier {
       'photoUrl': user.photoURL,
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
+  }
+
+  Future<void> _handleFMKSync() async {
+    final localFMK = await _encryptionService.getFMK();
+    if (localFMK == null) {
+      // Try to fetch from Google Drive AppData
+      final driveFMK = await _encryptionService.fetchFMKFromDrive(_googleSignIn);
+      if (driveFMK != null) {
+        await _encryptionService.saveFMK(driveFMK);
+      } else {
+        // Not found in Drive, generate new and save
+        final newFMK = await _encryptionService.generateFMK();
+        await _encryptionService.saveFMK(newFMK);
+        // Sync to Google Drive AppData
+        await _encryptionService.syncFMKToDrive(_googleSignIn, newFMK);
+      }
+    } else {
+      // Local exists, ensure it's synced to Drive (lazy sync)
+      // In a real app, you might want a more robust sync check
+      await _encryptionService.syncFMKToDrive(_googleSignIn, localFMK);
+    }
   }
 
   // Sign out

@@ -134,7 +134,7 @@ class StoreScreen extends StatelessWidget {
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
                   color: isAvailable 
-                    ? Theme.of(context).primaryColor.withOpacity(0.05) 
+                    ? Theme.of(context).primaryColor.withValues(alpha: 0.05) 
                     : Theme.of(context).colorScheme.surfaceContainerHighest,
                   shape: BoxShape.circle,
                 ),
@@ -142,7 +142,7 @@ class StoreScreen extends StatelessWidget {
                   icon,
                   color: isAvailable 
                     ? Theme.of(context).primaryColor 
-                    : Theme.of(context).colorScheme.onSurfaceVariant.withOpacity(0.5),
+                    : Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
                   size: 28,
                 ),
               ),
@@ -161,7 +161,7 @@ class StoreScreen extends StatelessWidget {
                             fontWeight: FontWeight.w800,
                             color: isAvailable 
                               ? Theme.of(context).colorScheme.onSurface 
-                              : Theme.of(context).colorScheme.onSurface.withOpacity(0.5),
+                              : Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.5),
                           ),
                         ),
                         Container(
@@ -189,7 +189,7 @@ class StoreScreen extends StatelessWidget {
                         fontSize: 14,
                         color: isAvailable 
                           ? Theme.of(context).colorScheme.onSurfaceVariant 
-                          : Theme.of(context).colorScheme.onSurfaceVariant.withOpacity(0.5),
+                          : Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
                         fontWeight: FontWeight.w500,
                       ),
                     ),
