@@ -28,10 +28,22 @@ class AlbumService {
   }
 
   Future<Album> getAlbum(String albumId) async {
-    final doc = await _firestore.collection('albums').doc(albumId).get();
+    // 1. Direct fetch
+    var doc = await _firestore.collection('albums').doc(albumId).get();
+    
+    // 2. Fallback query if not found (handles ID mismatch/migrations)
     if (!doc.exists || doc.data() == null) {
-      throw Exception('Album not found');
+      final query = await _firestore.collection('albums')
+          .where('id', isEqualTo: albumId)
+          .limit(1)
+          .get();
+      
+      if (query.docs.isEmpty) {
+        throw Exception('Album not found: $albumId');
+      }
+      doc = query.docs.first;
     }
+
     return Album.fromMap(doc.id, doc.data()!);
   }
 

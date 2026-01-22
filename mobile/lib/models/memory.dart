@@ -13,6 +13,7 @@ class Memory {
   final String createdBy;
   final String authorId;
   final String? familyGroupId;
+  final bool isPost;
 
   Memory({
     required this.id,
@@ -27,6 +28,7 @@ class Memory {
     required this.createdBy,
     required this.authorId,
     this.familyGroupId,
+    this.isPost = false,
   });
 
   Map<String, dynamic> toMap() {
@@ -76,6 +78,7 @@ class Memory {
       createdBy: map['createdBy'] ?? map['authorId'] ?? map['userId'] ?? '',
       authorId: map['authorId'] ?? map['userId'] ?? map['createdBy'] ?? '',
       familyGroupId: map['familyGroupId'],
+      isPost: map['isPost'] ?? false,
     );
   }
 }

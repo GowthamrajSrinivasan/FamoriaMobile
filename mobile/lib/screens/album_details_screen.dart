@@ -5,6 +5,7 @@ import '../models/memory.dart';
 import '../services/memory_service.dart';
 import '../widgets/create_album_modal.dart';
 import '../widgets/decrypted_image.dart';
+import '../services/decryption_manager.dart';
 
 class AlbumDetailsScreen extends StatefulWidget {
   final Album album;
@@ -17,6 +18,8 @@ class AlbumDetailsScreen extends StatefulWidget {
 
 class _AlbumDetailsScreenState extends State<AlbumDetailsScreen> {
   final MemoryService _memoryService = MemoryService();
+  final DecryptionManager _decryptionManager = DecryptionManager();
+  final ScrollController _scrollController = ScrollController();
   late PageController _pageController;
   int _currentIndex = 0;
   bool _isGridView = false;
@@ -30,6 +33,7 @@ class _AlbumDetailsScreenState extends State<AlbumDetailsScreen> {
   @override
   void dispose() {
     _pageController.dispose();
+    _scrollController.dispose();
     super.dispose();
   }
 
@@ -79,33 +83,55 @@ class _AlbumDetailsScreenState extends State<AlbumDetailsScreen> {
   Widget _buildGridView(List<({String url, Memory memory})> entries) {
     return Padding(
       padding: const EdgeInsets.only(top: 120),
-      child: GridView.builder(
-        padding: const EdgeInsets.all(8),
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 3,
-          crossAxisSpacing: 8,
-          mainAxisSpacing: 8,
-        ),
-        itemCount: entries.length,
-        itemBuilder: (context, index) {
-          return GestureDetector(
-            onTap: () {
-              setState(() {
-                _isGridView = false;
-                _currentIndex = index;
-                _pageController = PageController(initialPage: index);
-              });
-            },
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: DecryptedImage(
-                imageUrl: entries[index].url,
-                fit: BoxFit.cover,
-                placeholder: Container(color: Colors.grey.shade900),
-              ),
-            ),
-          );
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (notification) {
+          if (notification is ScrollEndNotification) {
+            final double gridOffset = _scrollController.offset;
+            // Rough estimate for grid: 3-column, approx 130px height per row
+            final int currentRow = (gridOffset / 130).floor();
+            final int currentIndex = currentRow * 3;
+            
+            final nextIndices = List.generate(9, (i) => currentIndex + 3 + i)
+                .where((i) => i >= 0 && i < entries.length);
+            
+            final nextUrls = nextIndices.map((i) => entries[i].url).toList();
+            if (nextUrls.isNotEmpty) {
+              _decryptionManager.preDecrypt(nextUrls);
+            }
+          }
+          return false;
         },
+        child: GridView.builder(
+          controller: _scrollController,
+          padding: const EdgeInsets.all(8),
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 3,
+            crossAxisSpacing: 8,
+            mainAxisSpacing: 8,
+          ),
+          itemCount: entries.length,
+          itemBuilder: (context, index) {
+            return GestureDetector(
+              onTap: () {
+                setState(() {
+                  _isGridView = false;
+                  _currentIndex = index;
+                  _pageController = PageController(initialPage: index);
+                });
+              },
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: DecryptedImage(
+                  imageUrl: entries[index].url,
+                  albumId: widget.album.id,
+                  fit: BoxFit.cover,
+                  cacheWidth: 300,
+                  placeholder: Container(color: Colors.grey.shade900),
+                ),
+              ),
+            );
+          },
+        ),
       ),
     );
   }
@@ -120,6 +146,7 @@ class _AlbumDetailsScreenState extends State<AlbumDetailsScreen> {
           child: Center(
             child: DecryptedImage(
               imageUrl: entries[index].url,
+              albumId: widget.album.id,
               fit: BoxFit.contain,
               placeholder: const Center(child: CircularProgressIndicator(color: Colors.white)),
             ),

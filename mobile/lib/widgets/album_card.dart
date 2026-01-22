@@ -3,6 +3,7 @@ import 'decrypted_image.dart';
 
 class AlbumCard extends StatelessWidget {
   final String title;
+  final String? id;
   final int photoCount;
   final String? imageUrl;
   final VoidCallback? onTap;
@@ -10,6 +11,7 @@ class AlbumCard extends StatelessWidget {
   const AlbumCard({
     super.key,
     required this.title,
+    this.id,
     required this.photoCount,
     this.imageUrl,
     this.onTap,
@@ -35,6 +37,7 @@ class AlbumCard extends StatelessWidget {
                 borderRadius: BorderRadius.circular(20),
                 child: DecryptedImage(
                   imageUrl: imageUrl!,
+                  albumId: id,
                   fit: BoxFit.cover,
                 ),
               ),

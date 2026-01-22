@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/memory.dart';
 import '../services/memory_service.dart';
 import '../widgets/memory_post_card.dart';
+import '../services/decryption_manager.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -12,12 +13,15 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   final MemoryService _memoryService = MemoryService();
+  final DecryptionManager _decryptionManager = DecryptionManager();
+  final ScrollController _scrollController = ScrollController();
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
 
   @override
   void dispose() {
     _searchController.dispose();
+    _scrollController.dispose();
     super.dispose();
   }
 
@@ -180,27 +184,51 @@ class _HomeScreenState extends State<HomeScreen> {
                     );
                   }
 
-                  return ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 30),
-                    physics: const BouncingScrollPhysics(),
-                    itemCount: memories.length,
-                    itemBuilder: (context, index) {
-                      final memory = memories[index];
-                      return Column(
-                        children: [
-                          MemoryPostCard(
-                            title: memory.title,
-                            location: memory.location,
-                            date: memory.date,
-                            imageUrl: memory.photoUrls.isNotEmpty 
-                              ? memory.photoUrls.first 
-                              : 'https://images.unsplash.com/photo-1511285560929-80b456fea0bc?q=60&w=800&auto=format&fit=crop', // Lowered resolution
-                            isLiked: false,
-                          ),
-                          const SizedBox(height: 30),
-                        ],
-                      );
+                  return NotificationListener<ScrollNotification>(
+                    onNotification: (notification) {
+                      if (notification is ScrollEndNotification) {
+                        // Estimate current index based on typical item height (320 + 15 + 19 + 6 + 16 + 6 + 14 + 16 + 6 + 14 + 30 ~= 460)
+                        final double itemHeight = 460.0;
+                        final int currentIndex = (_scrollController.offset / itemHeight).floor();
+                        
+                        final nextIndices = List.generate(3, (i) => currentIndex + i + 1)
+                            .where((i) => i >= 0 && i < memories.length);
+                        
+                        final nextUrls = nextIndices
+                            .map((i) => memories[i].photoUrls)
+                            .expand((urls) => urls)
+                            .toList();
+                            
+                        if (nextUrls.isNotEmpty) {
+                          _decryptionManager.preDecrypt(nextUrls);
+                        }
+                      }
+                      return false;
                     },
+                    child: ListView.builder(
+                      controller: _scrollController,
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 30),
+                      physics: const BouncingScrollPhysics(),
+                      itemCount: memories.length,
+                      itemBuilder: (context, index) {
+                        final memory = memories[index];
+                        return Column(
+                          children: [
+                            MemoryPostCard(
+                              title: memory.title,
+                              location: memory.location,
+                              date: memory.date,
+                              imageUrl: memory.photoUrls.isNotEmpty 
+                                ? memory.photoUrls.first 
+                                : 'https://images.unsplash.com/photo-1511285560929-80b456fea0bc?q=60&w=800&auto=format&fit=crop',
+                              albumId: memory.albumId,
+                              isLiked: false,
+                            ),
+                            const SizedBox(height: 30),
+                          ],
+                        );
+                      },
+                    ),
                   );
                 },
               ),

@@ -1,22 +1,30 @@
 import 'dart:typed_data';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
-import '../services/encryption_service.dart';
+import '../services/decryption_manager.dart';
 
 class DecryptedImage extends StatefulWidget {
   final String imageUrl;
   final double? height;
   final double? width;
+  final int? cacheWidth;
+  final int? cacheHeight;
+  final FilterQuality filterQuality;
   final BoxFit fit;
+  final String? albumId;
+  final bool? isEncrypted;
   final Widget? placeholder;
   final Widget? errorWidget;
 
   const DecryptedImage({
     super.key,
     required this.imageUrl,
+    this.albumId,
+    this.isEncrypted,
     this.height,
     this.width,
+    this.cacheWidth,
+    this.cacheHeight,
+    this.filterQuality = FilterQuality.low,
     this.fit = BoxFit.cover,
     this.placeholder,
     this.errorWidget,
@@ -27,7 +35,7 @@ class DecryptedImage extends StatefulWidget {
 }
 
 class _DecryptedImageState extends State<DecryptedImage> {
-  final EncryptionService _encryptionService = EncryptionService();
+  final DecryptionManager _decryptionManager = DecryptionManager();
   Uint8List? _decryptedBytes;
   bool _isLoading = true;
   String? _error;
@@ -56,59 +64,15 @@ class _DecryptedImageState extends State<DecryptedImage> {
     });
 
     try {
-      // Check if it's an encrypted URL
-      // Firebase Storage URLs for encrypted photos end with .enc (before query params)
-      final uri = Uri.parse(widget.imageUrl);
-      final path = uri.path;
-      final isEncrypted = path.contains('.enc');
-
-      if (!isEncrypted) {
-        // Fallback to normal network image bytes if not encrypted
-        final response = await http.get(uri);
-        if (response.statusCode == 200) {
-          if (mounted) {
-            setState(() {
-              _decryptedBytes = response.bodyBytes;
-              _isLoading = false;
-            });
-          }
-        } else {
-          throw Exception('Failed to load image');
-        }
-        return;
-      }
-
-      // 1. Fetch encrypted bytes
-      final response = await http.get(uri);
-      if (response.statusCode != 200) {
-        throw Exception('Failed to fetch encrypted image');
-      }
-      final encryptedBytes = response.bodyBytes;
-
-      // 2. Extract photoId from URL
-      // Path format: /v0/b/.../o/photos%2F<userId>%2F<photoId>.enc
-      final decodedPath = Uri.decodeComponent(path);
-      final photoIdMatch = RegExp(r'photos/[^/]+/([^/]+)\.enc').firstMatch(decodedPath);
+      final bool needsDecryption = widget.albumId != null && widget.isEncrypted != false;
+      final bytes = await _decryptionManager.getDecryptedImage(
+        widget.imageUrl, 
+        forceDecrypt: needsDecryption,
+      );
       
-      if (photoIdMatch == null) {
-        throw Exception('Could not extract photoId from URL');
-      }
-      final photoId = photoIdMatch.group(1)!;
-
-      // 3. Get FMK
-      final fmk = await _encryptionService.getFMK();
-      if (fmk == null) throw Exception('FMK missing');
-
-      // 4. Decrypt (using compute to keep UI responsive)
-      final decrypted = await compute(_decryptTask, {
-        'bytes': encryptedBytes,
-        'fmk': fmk,
-        'photoId': photoId,
-      });
-
       if (mounted) {
         setState(() {
-          _decryptedBytes = decrypted;
+          _decryptedBytes = bytes;
           _isLoading = false;
         });
       }
@@ -137,6 +101,9 @@ class _DecryptedImageState extends State<DecryptedImage> {
       _decryptedBytes!,
       height: widget.height,
       width: widget.width,
+      cacheWidth: widget.cacheWidth,
+      cacheHeight: widget.cacheHeight,
+      filterQuality: widget.filterQuality,
       fit: widget.fit,
       gaplessPlayback: true,
     );
@@ -180,15 +147,4 @@ class _DecryptedImageState extends State<DecryptedImage> {
       ),
     );
   }
-}
-
-/// Decryption task to be run in a separate isolate
-Future<Uint8List> _decryptTask(Map<String, dynamic> params) async {
-  final Uint8List bytes = params['bytes'];
-  final Uint8List fmk = params['fmk'];
-  final String photoId = params['photoId'];
-
-  final encryptionService = EncryptionService();
-  final photoKey = await encryptionService.derivePhotoKey(fmk, photoId);
-  return await encryptionService.decrypt(bytes, photoKey);
 }

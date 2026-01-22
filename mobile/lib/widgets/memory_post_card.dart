@@ -6,6 +6,7 @@ class MemoryPostCard extends StatelessWidget {
   final String location;
   final String date;
   final String imageUrl;
+  final String? albumId;
   final bool isLiked;
 
   const MemoryPostCard({
@@ -14,6 +15,7 @@ class MemoryPostCard extends StatelessWidget {
     required this.location,
     required this.date,
     required this.imageUrl,
+    this.albumId,
     this.isLiked = false,
   });
 
@@ -28,6 +30,7 @@ class MemoryPostCard extends StatelessWidget {
               borderRadius: BorderRadius.circular(20),
               child: DecryptedImage(
                 imageUrl: imageUrl,
+                albumId: albumId,
                 height: 320,
                 width: double.infinity,
                 fit: BoxFit.cover,

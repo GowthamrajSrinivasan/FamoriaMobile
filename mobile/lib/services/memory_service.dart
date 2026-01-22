@@ -136,10 +136,34 @@ class MemoryService {
     return query.snapshots()
         .map((snapshot) {
       return snapshot.docs.map((doc) {
-        final data = doc.data() as Map<String, dynamic>?;
-        return Memory.fromMap(doc.id, data ?? {});
+        final data = doc.data() as Map<String, dynamic>? ?? {};
+        // Unified Type Discriminator: Memory/Post always true
+        data['isPost'] = true;
+        return Memory.fromMap(doc.id, data);
       }).toList();
     });
+  }
+
+  Future<Memory> getMemory(String memoryId) async {
+    // 1. Direct fetch
+    var doc = await _firestore.collection('posts').doc(memoryId).get();
+    
+    // 2. Fallback query if not found (handles ID mismatch/migrations)
+    if (!doc.exists || doc.data() == null) {
+      final query = await _firestore.collection('posts')
+          .where('id', isEqualTo: memoryId)
+          .limit(1)
+          .get();
+      
+      if (query.docs.isEmpty) {
+        throw Exception('Memory not found: $memoryId');
+      }
+      doc = query.docs.first;
+    }
+
+    final data = doc.data() ?? {};
+    data['isPost'] = true;
+    return Memory.fromMap(doc.id, data);
   }
 }
 

@@ -15,6 +15,9 @@ class EncryptionService {
   );
 
   final _algorithm = AesGcm.with256bits();
+  
+  // Cache for derived photo keys to avoid repeating HKDF
+  final Map<String, SecretKey> _keyCache = {};
 
   /// Generates a new 256-bit Family Master Key (FMK).
   Future<Uint8List> generateFMK() async {
@@ -40,6 +43,10 @@ class EncryptionService {
 
   /// Derives a photo-specific key from the FMK and photo UUID using HKDF-SHA256.
   Future<SecretKey> derivePhotoKey(Uint8List fmk, String photoUuid) async {
+    if (_keyCache.containsKey(photoUuid)) {
+      return _keyCache[photoUuid]!;
+    }
+
     final hkdf = Hkdf(
       hmac: Hmac.sha256(),
       outputLength: 32,
@@ -48,6 +55,8 @@ class EncryptionService {
       secretKey: SecretKey(fmk),
       info: utf8.encode(photoUuid),
     );
+    
+    _keyCache[photoUuid] = output;
     return output;
   }
 

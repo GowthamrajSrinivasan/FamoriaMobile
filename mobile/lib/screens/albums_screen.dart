@@ -229,6 +229,7 @@ class _AlbumsScreenState extends State<AlbumsScreen> with TickerProviderStateMix
         final album = filteredAlbums[index];
         return AlbumCard(
           title: album.name,
+          id: album.id,
           photoCount: album.photoCount,
           imageUrl: album.coverPhoto,
           onTap: () {
