@@ -215,14 +215,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         return Column(
                           children: [
                             MemoryPostCard(
-                              title: memory.title,
-                              location: memory.location,
-                              date: memory.date,
-                              imageUrl: memory.photoUrls.isNotEmpty 
-                                ? memory.photoUrls.first 
-                                : 'https://images.unsplash.com/photo-1511285560929-80b456fea0bc?q=60&w=800&auto=format&fit=crop',
-                              albumId: memory.albumId,
-                              isLiked: false,
+                              memory: memory,
                             ),
                             const SizedBox(height: 30),
                           ],

@@ -47,8 +47,35 @@ class DecryptionManager {
       _workers.add(await receivePort.first as SendPort);
     }
     
+    await _cleanupDiskCache();
+    
     _initialized = true;
     debugPrint('DecryptionManager initialized with $_numWorkers workers');
+  }
+
+  Future<void> _cleanupDiskCache() async {
+    try {
+      final cacheDir = await getTemporaryDirectory();
+      final files = cacheDir.listSync()
+        .whereType<File>()
+        .where((f) => f.path.contains('/decrypted_'))
+        .toList();
+      
+      if (files.length > 50) { 
+        // Simple LRU based on last modified time
+        files.sort((a, b) => a.lastModifiedSync().compareTo(b.lastModifiedSync()));
+        final toDelete = files.take(files.length - 30); // Keep 30
+        for (var f in toDelete) {
+          try {
+            await f.delete();
+          } catch (e) {
+            debugPrint('Failed to delete cache file: ${f.path}');
+          }
+        }
+      }
+    } catch (e) {
+      debugPrint('Disk cleanup failed: $e');
+    }
   }
 
   Future<Uint8List> getDecryptedImage(String imageUrl, {bool forceDecrypt = false}) async {
@@ -58,8 +85,8 @@ class DecryptionManager {
     final path = uri.path;
     final decodedPath = Uri.decodeComponent(path);
     
-    // Extract photoId - flexible to catch .enc or just the ID, and supports albums/
-    final photoIdMatch = RegExp(r'(?:photos|albums)/[^/]+/([^/.]+)(?:\.enc)?').firstMatch(decodedPath);
+    // Extract photoId - handles nested paths like albums/{id}/photos/{photoId}.enc
+    final photoIdMatch = RegExp(r'(?:photos|albums)/.+/([^/.]+)(?:\.enc)?').firstMatch(decodedPath);
     
     if (photoIdMatch == null) {
       if (forceDecrypt) {
@@ -171,10 +198,12 @@ class DecryptionManager {
     final receivePort = ReceivePort();
     mainSendPort.send(receivePort.sendPort);
 
+    // Reuse service to benefit from its internal _keyCache
+    final encryptionService = EncryptionService();
+
     receivePort.listen((message) async {
       if (message is DecryptJob) {
         try {
-          final encryptionService = EncryptionService();
           final photoKey = await encryptionService.derivePhotoKey(message.fmk, message.photoId);
           final decrypted = await encryptionService.decrypt(message.bytes, photoKey);
           message.replyPort.send(decrypted);

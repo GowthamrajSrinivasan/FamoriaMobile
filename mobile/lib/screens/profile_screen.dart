@@ -5,6 +5,7 @@ import '../services/memory_service.dart';
 import '../services/album_service.dart';
 import 'manage_groups_screen.dart';
 import 'manage_members_screen.dart';
+import 'settings_screen.dart';
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
@@ -135,7 +136,14 @@ class ProfileScreen extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 16),
-                    _buildActionItem(context, 'Settings'),
+                    _buildActionItem(
+                      context,
+                      'Settings',
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (context) => const SettingsScreen()),
+                      ),
+                    ),
                     const SizedBox(height: 16),
                     _buildActionItem(
                       context,

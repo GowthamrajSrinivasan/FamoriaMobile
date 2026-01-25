@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'image_enhancement_screen.dart';
+import '../models/template_model.dart';
+import 'store/template_selection_screen.dart';
 
 class StoreScreen extends StatelessWidget {
   const StoreScreen({super.key});
@@ -41,6 +43,50 @@ class StoreScreen extends StatelessWidget {
                   Navigator.push(
                     context,
                     MaterialPageRoute(builder: (context) => const ImageEnhancementScreen()),
+                  );
+                },
+              ),
+
+              const SizedBox(height: 20),
+
+              // Calendar
+              _buildStoreCard(
+                context,
+                title: 'Custom Calendars',
+                description: 'Design beautiful monthly calendars with your photos.',
+                icon: Icons.calendar_month_outlined,
+                tag: 'NEW',
+                tagColor: const Color(0xFF3B82F6), // Blue
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => const TemplateSelectionScreen(
+                        templateType: TemplateType.calendar,
+                      ),
+                    ),
+                  );
+                },
+              ),
+
+              const SizedBox(height: 20),
+
+              // Collage
+              _buildStoreCard(
+                context,
+                title: 'Photo Collages',
+                description: 'Create stunning photo grids and stories.',
+                icon: Icons.grid_view_rounded,
+                tag: 'NEW',
+                tagColor: const Color(0xFF8B5CF6), // Purple
+                onTap: () {
+                   Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => const TemplateSelectionScreen(
+                        templateType: TemplateType.collage,
+                      ),
+                    ),
                   );
                 },
               ),

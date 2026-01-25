@@ -14,6 +14,8 @@ class Memory {
   final String authorId;
   final String? familyGroupId;
   final bool isPost;
+  final List<String> likes;
+  final int commentsCount;
 
   Memory({
     required this.id,
@@ -29,6 +31,8 @@ class Memory {
     required this.authorId,
     this.familyGroupId,
     this.isPost = false,
+    this.likes = const [],
+    this.commentsCount = 0,
   });
 
   Map<String, dynamic> toMap() {
@@ -45,6 +49,8 @@ class Memory {
       'createdBy': createdBy,
       'authorId': authorId,
       'familyGroupId': familyGroupId,
+      'likes': likes,
+      'commentsCount': commentsCount,
     };
   }
 
@@ -79,6 +85,8 @@ class Memory {
       authorId: map['authorId'] ?? map['userId'] ?? map['createdBy'] ?? '',
       familyGroupId: map['familyGroupId'],
       isPost: map['isPost'] ?? false,
+      likes: List<String>.from(map['likes'] ?? []),
+      commentsCount: (map['commentsCount'] as num?)?.toInt() ?? 0,
     );
   }
 }

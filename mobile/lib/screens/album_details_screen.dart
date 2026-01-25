@@ -139,10 +139,8 @@ class _AlbumDetailsScreenState extends State<AlbumDetailsScreen> {
 
   Widget _buildIndividualView(List<({String url, Memory memory})> entries) {
     return PhotoViewerScreen(
-      imageUrls: entries.map((e) => e.url).toList(),
+      memory: entries[_currentIndex].memory,
       initialIndex: _currentIndex,
-      albumId: widget.album.id,
-      title: widget.album.name,
     );
   }
 

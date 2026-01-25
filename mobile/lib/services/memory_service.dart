@@ -165,6 +165,14 @@ class MemoryService {
     data['isPost'] = true;
     return Memory.fromMap(doc.id, data);
   }
+
+  Stream<Memory> getMemoryStream(String memoryId) {
+    return _firestore.collection('posts').doc(memoryId).snapshots().map((doc) {
+      final data = doc.data() ?? {};
+      data['isPost'] = true;
+      return Memory.fromMap(doc.id, data);
+    });
+  }
 }
 
 // Top-level function for compute - handles both derivation and encryption

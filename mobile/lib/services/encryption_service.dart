@@ -42,6 +42,7 @@ class EncryptionService {
   }
 
   /// Derives a photo-specific key from the FMK and photo UUID using HKDF-SHA256.
+  /// CRITICAL: Must use the same salt as the web app ('famoria-photo-v1')
   Future<SecretKey> derivePhotoKey(Uint8List fmk, String photoUuid) async {
     if (_keyCache.containsKey(photoUuid)) {
       return _keyCache[photoUuid]!;
@@ -51,8 +52,13 @@ class EncryptionService {
       hmac: Hmac.sha256(),
       outputLength: 32,
     );
+    
+    // CRITICAL: Use the same salt as the web app for cross-platform compatibility
+    final salt = utf8.encode('famoria-photo-v1');
+    
     final output = await hkdf.deriveKey(
       secretKey: SecretKey(fmk),
+      nonce: salt,
       info: utf8.encode(photoUuid),
     );
     

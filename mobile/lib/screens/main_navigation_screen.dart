@@ -46,44 +46,69 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
             index: _selectedIndex,
             children: _screens,
           ),
-          bottomNavigationBar: BottomNavigationBar(
-            currentIndex: _selectedIndex >= 2 ? _selectedIndex : _selectedIndex, // Logic handled in _onItemTapped
-            onTap: _onItemTapped,
-            type: BottomNavigationBarType.fixed,
-            selectedItemColor: Theme.of(context).primaryColor,
-            unselectedItemColor: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.6),
-            showUnselectedLabels: true,
-            items: const [
-              BottomNavigationBarItem(
-                icon: Icon(Icons.home_outlined),
-                activeIcon: Icon(Icons.home),
-                label: 'Home',
+          bottomNavigationBar: Container(
+            margin: const EdgeInsets.all(16),
+            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.surface,
+              borderRadius: BorderRadius.circular(24),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.1),
+                  blurRadius: 20,
+                  offset: const Offset(0, 8),
+                ),
+                BoxShadow(
+                  color: Theme.of(context).primaryColor.withValues(alpha: 0.05),
+                  blurRadius: 30,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+              border: Border.all(
+                color: Theme.of(context).colorScheme.outlineVariant.withValues(alpha: 0.3),
+                width: 1,
               ),
-              BottomNavigationBarItem(
-                icon: Icon(Icons.photo_library_outlined),
-                activeIcon: Icon(Icons.photo_library),
-                label: 'Albums',
-              ),
-              BottomNavigationBarItem(
-                icon: Icon(Icons.add_circle_outline),
-                activeIcon: Icon(Icons.add_circle),
-                label: 'Upload',
-              ),
-              BottomNavigationBarItem(
-                icon: Icon(Icons.shopping_bag_outlined),
-                activeIcon: Icon(Icons.shopping_bag),
-                label: 'Store',
-              ),
-              BottomNavigationBarItem(
-                icon: Icon(Icons.person_outline),
-                activeIcon: Icon(Icons.person),
-                label: 'Profile',
-              ),
-            ],
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              children: [
+                _buildNavIcon(0, Icons.home_outlined, Icons.home),
+                _buildNavIcon(1, Icons.photo_library_outlined, Icons.photo_library),
+                _buildNavIcon(2, Icons.add_circle_outline, Icons.add_circle, isUpload: true),
+                _buildNavIcon(3, Icons.shopping_bag_outlined, Icons.shopping_bag),
+                _buildNavIcon(4, Icons.person_outline, Icons.person),
+              ],
+            ),
           ),
         ),
         const UploadProgressWidget(),
       ],
+    );
+  }
+
+  Widget _buildNavIcon(int index, IconData icon, IconData activeIcon, {bool isUpload = false}) {
+    final isSelected = _selectedIndex == index && !isUpload;
+    
+    return GestureDetector(
+      onTap: () => _onItemTapped(index),
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: isSelected
+              ? const Color(0xFF2891BF).withValues(alpha: 0.1)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Icon(
+          isSelected ? activeIcon : icon,
+          color: isSelected
+              ? const Color(0xFF2891BF)
+              : isUpload
+                  ? const Color(0xFF2891BF)
+                  : Colors.grey.shade600,
+          size: isUpload ? 32 : 26,
+        ),
+      ),
     );
   }
 }
