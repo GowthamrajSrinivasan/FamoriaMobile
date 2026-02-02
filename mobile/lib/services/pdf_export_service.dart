@@ -3,7 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
+import 'dart:ui' show Color;
 import '../models/template_model.dart';
+import '../screens/store/template_editor_screen.dart'; // For CustomTextOverlay (if it's public) or defined elsewhere
 import '../services/template_library_service.dart';
 
 class PdfExportService {
@@ -15,6 +17,8 @@ class PdfExportService {
     String? backgroundAssetId,
     String? dateStyleAssetId,
     Map<String, String>? photoAssetIds,
+    Color? backgroundColor,
+    List<CustomTextOverlay>? customTexts,
   }) async {
     final pdf = pw.Document();
 
@@ -39,8 +43,16 @@ class PdfExportService {
       
       if (photoFile != null) {
         // Use local file
-        final imageBytes = photoFile.readAsBytesSync();
-        slotImages[slot.id] = pw.MemoryImage(imageBytes);
+        try {
+          if (photoFile.existsSync()) {
+            final imageBytes = photoFile.readAsBytesSync();
+            slotImages[slot.id] = pw.MemoryImage(imageBytes);
+          } else {
+             print('PDF Export Warning: File not found: ${photoFile.path}');
+          }
+        } catch (e) {
+          print('PDF Export Error reading file: $e');
+        }
       } else if (photoAssetIds != null && photoAssetIds.containsKey(slot.id)) {
         // Use template asset
         final assetId = photoAssetIds[slot.id]!;
@@ -71,6 +83,11 @@ class PdfExportService {
                 pw.Positioned.fill(
                     child: pw.Image(bgImageProvider, fit: pw.BoxFit.cover),
                 )
+
+              else if (backgroundColor != null)
+                 pw.Positioned.fill(
+                    child: pw.Container(color: PdfColor.fromInt(backgroundColor.value)),
+                 )
               else
                  pw.Positioned.fill(
                     child: pw.Container(color: PdfColor.fromInt(0xFFFFE6E6)),
@@ -97,7 +114,7 @@ class PdfExportService {
                       child: pw.Transform.scale(
                         scale: crop.scale,
                         child: pw.Transform.translate(
-                          offset: PdfPoint(crop.dx, crop.dy),
+                          offset: PdfPoint(crop.dx * slot.width, crop.dy * slot.height),
                           child: pw.Image(slotImage, fit: pw.BoxFit.cover),
                         ),
                       ),

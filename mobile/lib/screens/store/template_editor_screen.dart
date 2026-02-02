@@ -203,6 +203,8 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
         backgroundAssetId: _backgroundAssetId,
         dateStyleAssetId: _dateStyleAssetId,
         photoAssetIds: _photoAssetIds,
+        backgroundColor: _backgroundColor,
+        customTexts: _customTexts,
       );
       
       await _pdfService.previewPdf(pdfBytes);
@@ -218,19 +220,121 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
   }
 
   Future<void> _saveToGallery() async {
-    // Check/Request permissions via helper or handled by Gal mostly
-    // For now, we keep permission_handler as good practice, though Gal manages most modern cases
-    Map<Permission, PermissionStatus> statuses = await [
-      Permission.storage,
-      Permission.photos,
-    ].request();
-
-    // Note: Android 13+ (SDK 33) uses photos permission effectively or no special permission for MedaiaStore adds
-    // Gal handles exceptions well if permission is missing.
-
     setState(() => _isGenerating = true);
+    
+    // Slight delay to ensure content is ready
+    await Future.delayed(const Duration(milliseconds: 100));
+
     try {
-      final Uint8List? imageBytes = await _screenshotController.capture();
+      // Reconstruct the widget for capture to avoid screen-bounds issues
+      final bool isLandscape = widget.template.pageSize.contains('Landscape');
+      final double baseWidth = isLandscape ? 842.0 : 595.0;
+      final double baseHeight = isLandscape ? 595.0 : 842.0;
+
+      // We render at 2x resolution
+      final double targetWidth = baseWidth * 2;
+      final double targetHeight = baseHeight * 2;
+      final double scale = 2.0;
+
+      final widgetToCapture = Container(
+        width: targetWidth,
+        height: targetHeight,
+        decoration: BoxDecoration(
+          color: Colors.white,
+        ),
+        child: Stack(
+          children: [
+            // Background
+            Positioned.fill(
+              child: _buildBackgroundPreview(),
+            ),
+            
+            // Date Style / Calendar Overlay
+            if (widget.template.type == TemplateType.calendar)
+              Positioned.fill(
+                child: _buildDateStylePreview(),
+              ),
+
+            // Slots
+            ...widget.template.slots.map((slot) {
+              final cropData = _crops[slot.id] ?? CropData();
+              
+              // Rendered Slot Dimensions
+              final slotW = slot.width * scale;
+              final slotH = slot.height * scale;
+
+              return Positioned(
+                left: slot.x * scale,
+                top: slot.y * scale,
+                width: slotW,
+                height: slotH,
+                child: Container(
+                    width: slotW,
+                    height: slotH,
+                    child: ClipRect(
+                      child: Transform.scale(
+                        scale: cropData.scale,
+                        child: Transform.translate(
+                          offset: Offset(cropData.dx * slotW, cropData.dy * slotH),
+                          child: _buildPreviewImage(slot.id),
+                        ),
+                      ),
+                    ),
+                  ),
+              );
+            }),
+
+            // Static Texts
+            ...widget.template.texts.map((text) {
+              return Positioned(
+                left: text.x * scale,
+                top: text.y * scale,
+                child: Text(
+                  text.defaultValue,
+                  style: TextStyle(
+                    fontSize: text.fontSize * scale,
+                    fontFamily: text.font,
+                    color: Color(text.color).withOpacity(1.0),
+                    // Ensure no decoration needed for export
+                    decoration: TextDecoration.none,
+                  ),
+                ),
+              );
+            }),
+
+             // Custom Texts
+            ..._customTexts.map((textOverlay) {
+              return Positioned(
+                left: textOverlay.position.dx * scale,
+                top: textOverlay.position.dy * scale,
+                child: Text(
+                  textOverlay.text,
+                  style: TextStyle(
+                    fontSize: textOverlay.fontSize * scale,
+                    color: textOverlay.color,
+                    fontWeight: FontWeight.bold,
+                    shadows: [
+                      Shadow(
+                        blurRadius: 2.0 * scale,
+                        color: Colors.black.withOpacity(0.5),
+                        offset: Offset(1.0 * scale, 1.0 * scale),
+                      ),
+                    ],
+                    decoration: TextDecoration.none, 
+                  ),
+                ),
+              );
+            }),
+          ],
+        ),
+      );
+
+      final Uint8List? imageBytes = await _screenshotController.captureFromWidget(
+        widgetToCapture,
+        delay: const Duration(milliseconds: 100),
+        pixelRatio: 1.0, // Widget is already scaled 2x via dimensions
+        context: context,
+      );
       
       if (imageBytes != null) {
         // Save using Gal
@@ -241,14 +345,31 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
         
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Saved to Gallery')),
+            const SnackBar(
+              content: Text('✅ Saved to Gallery!'), 
+              backgroundColor: Colors.green
+            ),
           );
         }
+      } else {
+        throw Exception('Failed to generate image');
+      }
+    } on GalException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('❌ Access denied: ${e.type.message}'), 
+            backgroundColor: Colors.red
+          ),
+        );
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error saving to gallery: $e')),
+          SnackBar(
+            content: Text('❌ Failed to save: $e'),
+            backgroundColor: Colors.red
+          ),
         );
       }
     } finally {
@@ -483,6 +604,14 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
     }
 
     final currentCrop = _crops[slotId] ?? CropData();
+    // Get Aspect Ratio for this slot
+    double? aspectRatio;
+    try {
+      final slot = widget.template.slots.firstWhere((s) => s.id == slotId);
+      if (slot.height > 0) {
+        aspectRatio = slot.width / slot.height;
+      }
+    } catch (_) {}
 
     showDialog(
       context: context,
@@ -491,6 +620,7 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
         imageFile: imageFile,
         assetPath: assetPath,
         initialCropData: currentCrop,
+        aspectRatio: aspectRatio,
         onCropChanged: (newCropData) {
           setState(() {
             _crops[slotId] = newCropData;
@@ -692,50 +822,53 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
                                                       _photoAssetIds.containsKey(slot.id);
                                       final cropData = _crops[slot.id] ?? CropData();
                                       
-                                      final content = Container(
-                                        decoration: BoxDecoration(
-                                          color: Colors.grey.withOpacity(0.3),
-                                          border: Border.all(
-                                            color: hasImage 
-                                              ? Theme.of(context).primaryColor.withOpacity(0.5)
-                                              : Colors.grey.shade400,
-                                            width: hasImage ? 2 : 1,
-                                          ),
-                                        ),
-                                        child: Stack(
-                                          children: [
-                                            // Image with crop transformation
-                                            ClipRect(
-                                              child: Transform.scale(
-                                                scale: cropData.scale,
-                                                child: Transform.translate(
-                                                  offset: Offset(cropData.dx, cropData.dy),
-                                                  child: _buildPreviewImage(slot.id),
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      );
+                                      // Rendered Slot Dimensions
+                                      final slotW = slot.width * scale;
+                                      final slotH = slot.height * scale;
 
                                       return Positioned(
                                         left: slot.x * scale,
                                         top: slot.y * scale,
-                                        width: slot.width * scale,
-                                        height: slot.height * scale,
+                                        width: slotW,
+                                        height: slotH,
                                         child: DragTarget<String>(
                                           onAccept: (fromSlot) {
                                              if (fromSlot != slot.id) _swapImages(fromSlot, slot.id);
                                           },
                                           builder: (context, _, __) {
+                                            // Content
+                                            final content = Container(
+                                              width: slotW,
+                                              height: slotH,
+                                              decoration: BoxDecoration(
+                                                color: Colors.grey.withOpacity(0.3),
+                                                border: Border.all(
+                                                  color: hasImage 
+                                                    ? Theme.of(context).primaryColor.withOpacity(0.5)
+                                                    : Colors.grey.shade400,
+                                                  width: hasImage ? 2 : 1,
+                                                ),
+                                              ),
+                                              child: ClipRect(
+                                                child: Transform.scale(
+                                                  scale: cropData.scale,
+                                                  child: Transform.translate(
+                                                    // DENORMALIZE: dx/dy are percentages (0.0-1.0)
+                                                    offset: Offset(cropData.dx * slotW, cropData.dy * slotH),
+                                                    child: _buildPreviewImage(slot.id),
+                                                  ),
+                                                ),
+                                              ),
+                                            );
+
                                             return LongPressDraggable<String>(
                                               data: slot.id,
                                               feedback: Opacity(
                                                 opacity: 0.7, 
                                                 child: SizedBox(
-                                                  width: slot.width * scale,
-                                                  height: slot.height * scale,
-                                                  child: Material(child: _buildPreviewImage(slot.id)) // Needs material for feedback usually
+                                                  width: slotW,
+                                                  height: slotH,
+                                                  child: Material(child: _buildPreviewImage(slot.id)) // Needs material
                                                 )
                                               ),
                                               childWhenDragging: Opacity(opacity: 0.3, child: content),
@@ -747,6 +880,7 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
                                                     _showTemplateLibrary(TemplateCategory.photos, slotId: slot.id);
                                                   }
                                                 },
+                                                onLongPress: hasImage ? () => _openCropEditor(slot.id) : null,
                                                 child: content,
                                               ),
                                             );

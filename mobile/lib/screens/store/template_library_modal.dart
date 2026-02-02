@@ -1,11 +1,18 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../models/template_library_model.dart';
 import '../../services/template_library_service.dart';
+import '../../services/memory_service.dart'; // Added
+import '../../services/decryption_manager.dart'; // Added
+import '../../widgets/decrypted_image.dart'; // Added
+import 'package:path_provider/path_provider.dart'; // Added
+import '../../models/memory.dart'; // Added
 
 enum ImageSourceType {
   localPhotos,
+  famoriaPhotos, // Added option
   templates,
 }
 
@@ -35,12 +42,16 @@ class _TemplateLibraryModalState extends State<TemplateLibraryModal>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(length: 3, vsync: this); // Changed to 3
     _tabController.addListener(() {
       setState(() {
-        _selectedSourceType = _tabController.index == 0
-            ? ImageSourceType.templates
-            : ImageSourceType.localPhotos;
+        if (_tabController.index == 0) {
+           _selectedSourceType = ImageSourceType.templates;
+        } else if (_tabController.index == 1) {
+           _selectedSourceType = ImageSourceType.famoriaPhotos;
+        } else {
+           _selectedSourceType = ImageSourceType.localPhotos;
+        }
       });
     });
   }
@@ -122,6 +133,7 @@ class _TemplateLibraryModalState extends State<TemplateLibraryModal>
                 unselectedLabelColor: Colors.grey.shade700,
                 tabs: const [
                   Tab(text: 'Templates'),
+                  Tab(text: 'Famoria'), // New Tab
                   Tab(text: 'Local Photos'),
                 ],
               ),
@@ -136,6 +148,9 @@ class _TemplateLibraryModalState extends State<TemplateLibraryModal>
                   // Templates Tab
                   _buildTemplatesGrid(),
                   
+                  // Famoria Photos Tab (New)
+                  _buildFamoriaPhotosTab(),
+
                   // Local Photos Tab
                   _buildLocalPhotosTab(),
                 ],
@@ -233,19 +248,22 @@ class _TemplateLibraryModalState extends State<TemplateLibraryModal>
                           ),
                         ),
                         if (isSelected)
-                          Positioned(
-                            top: 8,
-                            right: 8,
+                          Positioned.fill(
                             child: Container(
-                              padding: const EdgeInsets.all(4),
-                              decoration: BoxDecoration(
-                                color: Theme.of(context).primaryColor,
-                                shape: BoxShape.circle,
-                              ),
-                              child: const Icon(
-                                Icons.check,
-                                color: Colors.white,
-                                size: 20,
+                              color: Theme.of(context).primaryColor.withOpacity(0.2),
+                              child: Center(
+                                child: Container(
+                                  padding: const EdgeInsets.all(8),
+                                  decoration: const BoxDecoration(
+                                    color: Colors.white,
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: Icon(
+                                    Icons.check,
+                                    color: Theme.of(context).primaryColor,
+                                    size: 24,
+                                  ),
+                                ),
                               ),
                             ),
                           ),
@@ -337,5 +355,105 @@ class _TemplateLibraryModalState extends State<TemplateLibraryModal>
         ],
       ),
     );
+  }
+
+  Widget _buildFamoriaPhotosTab() {
+    // We only show Famoria photos when picking photos, not backgrounds/dates generally
+    // But allowing it for backgrounds is also cool.
+    
+    return StreamBuilder<List<Memory>>(
+      stream: MemoryService().getMemoriesStream(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+           return const Center(child: CircularProgressIndicator());
+        }
+        
+        final memories = snapshot.data ?? [];
+        // Flatten to list of photos
+        final List<Map<String, String>> photos = [];
+        for (var m in memories) {
+          for (var url in m.photoUrls) {
+            photos.add({'url': url, 'albumId': m.albumId});
+          }
+        }
+
+        if (photos.isEmpty) {
+          return Center(
+             child: Column(
+               mainAxisAlignment: MainAxisAlignment.center,
+               children: [
+                 Icon(Icons.photo_album_outlined, size: 60, color: Colors.grey.shade400),
+                 const SizedBox(height: 16),
+                 Text('No photos found in your Famoria memories', style: TextStyle(color: Colors.grey.shade600))
+               ],
+             )
+          );
+        }
+
+        return GridView.builder(
+          padding: const EdgeInsets.all(8),
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 3,
+            childAspectRatio: 1.0,
+            crossAxisSpacing: 8,
+            mainAxisSpacing: 8,
+          ),
+          itemCount: photos.length,
+          itemBuilder: (context, index) {
+            final photo = photos[index];
+            final url = photo['url']!;
+            final albumId = photo['albumId'];
+
+            return GestureDetector(
+              onTap: () => _selectFamoriaPhoto(url, albumId),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: DecryptedImage(
+                  imageUrl: url,
+                  albumId: albumId,
+                  isEncrypted: true, // Assuming stored photos are encrypted
+                  fit: BoxFit.cover,
+                  cacheWidth: 200, // Optimize thumbnail
+                ),
+              ),
+            );
+          },
+        );
+      }
+    );
+  }
+
+  Future<void> _selectFamoriaPhoto(String url, String? albumId) async {
+    // Show Loading
+    showDialog(
+      context: context, 
+      barrierDismissible: false,
+      builder: (_) => const Center(child: CircularProgressIndicator())
+    );
+
+    try {
+      final decryptionManager = DecryptionManager();
+      // Fetch full res
+      final Uint8List bytes = await decryptionManager.getDecryptedImage(
+        url,
+        forceDecrypt: true, // Assuming encrypted
+      );
+
+      // Write to temp file
+      final tempDir = await getTemporaryDirectory();
+      final tempFile = File('${tempDir.path}/famoria_select_${DateTime.now().millisecondsSinceEpoch}.jpg');
+      await tempFile.writeAsBytes(bytes);
+
+      if (mounted) {
+         Navigator.pop(context); // Close loading
+         widget.onAssetSelected(url, tempFile); // Return file
+         Navigator.pop(context); // Close Library Modal
+      }
+    } catch (e) {
+      if (mounted) {
+         Navigator.pop(context);
+         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed to load image: $e')));
+      }
+    }
   }
 }

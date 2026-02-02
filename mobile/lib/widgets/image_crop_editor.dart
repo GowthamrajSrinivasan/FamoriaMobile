@@ -7,6 +7,8 @@ class ImageCropEditor extends StatefulWidget {
   final String? assetPath;
   final CropData initialCropData;
   final Function(CropData) onCropChanged;
+  final double? aspectRatio;
+
   final VoidCallback onClose;
 
   const ImageCropEditor({
@@ -16,6 +18,7 @@ class ImageCropEditor extends StatefulWidget {
     required this.initialCropData,
     required this.onCropChanged,
     required this.onClose,
+    this.aspectRatio,
   });
 
   @override
@@ -34,13 +37,23 @@ class _ImageCropEditorState extends State<ImageCropEditor> {
   void initState() {
     super.initState();
     _scale = widget.initialCropData.scale;
-    _dx = widget.initialCropData.dx;
-    _dy = widget.initialCropData.dy;
+    // Note: We cannot denormalize here because we don't know the size yet.
+    // We'll initialize to 0 for now and reset it once we have layout info?
+    // Or we expect initialCropData passed in to be Normalized? YES.
+    // But to render interatively, we need pixels.
+    // We'll init with 0 and update in build? NO, standard pattern is:
+    _dx = 0; 
+    _dy = 0;
   }
+  
+  bool _isInitialized = false;
+
+  Offset _startFocalPoint = Offset.zero;
 
   void _onScaleStart(ScaleStartDetails details) {
     _baseScale = _scale;
     _baseOffset = Offset(_dx, _dy);
+    _startFocalPoint = details.focalPoint;
   }
 
   void _onScaleUpdate(ScaleUpdateDetails details) {
@@ -49,15 +62,25 @@ class _ImageCropEditorState extends State<ImageCropEditor> {
       _scale = (_baseScale * details.scale).clamp(0.5, 3.0);
       
       // Update position (pan)
-      final delta = details.focalPointDelta;
+      final delta = details.focalPoint - _startFocalPoint;
       _dx = _baseOffset.dx + delta.dx;
       _dy = _baseOffset.dy + delta.dy;
     });
   }
 
+  Size _viewportSize = Size.zero;
+
   void _onScaleEnd(ScaleEndDetails details) {
-    // Save the final crop data
-    widget.onCropChanged(CropData(scale: _scale, dx: _dx, dy: _dy));
+    if (_viewportSize.width > 0 && _viewportSize.height > 0) {
+      // Return normalized values (fraction of viewport)
+      widget.onCropChanged(CropData(
+        scale: _scale, 
+        dx: _dx / _viewportSize.width, 
+        dy: _dy / _viewportSize.height
+      ));
+    } else {
+       widget.onCropChanged(CropData(scale: _scale, dx: _dx, dy: _dy));
+    }
   }
 
   void _resetCrop() {
@@ -112,36 +135,74 @@ class _ImageCropEditorState extends State<ImageCropEditor> {
           // Image editor area
           Expanded(
             child: Center(
-              child: ClipRect(
-                child: GestureDetector(
-                  onScaleStart: _onScaleStart,
-                  onScaleUpdate: _onScaleUpdate,
-                  onScaleEnd: _onScaleEnd,
-                  child: Transform.scale(
-                    scale: _scale,
-                    child: Transform.translate(
-                      offset: Offset(_dx, _dy),
-                      child: widget.imageFile != null
-                          ? Image.file(
-                              widget.imageFile!,
-                              fit: BoxFit.contain,
-                            )
-                          : widget.assetPath != null
-                              ? Image.asset(
-                                  widget.assetPath!,
-                                  fit: BoxFit.contain,
-                                )
-                              : Container(
-                                  color: Colors.grey,
-                                  child: const Icon(
-                                    Icons.image,
-                                    color: Colors.white,
-                                    size: 64,
-                                  ),
-                                ),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                   // Calculate optimal size for the editor view based on aspect ratio
+                   double width = constraints.maxWidth;
+                   double height = constraints.maxHeight;
+                   
+                   if (widget.aspectRatio != null) {
+                     if (width / height > widget.aspectRatio!) {
+                       width = height * widget.aspectRatio!;
+                     } else {
+                       height = width / widget.aspectRatio!;
+                     }
+                   }
+                   
+                   // Store for normalization and init
+                   WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (!_isInitialized) {
+                          setState(() {
+                             _viewportSize = Size(width, height);
+                             // Denormalize the initial data into pixels for editing
+                             _dx = widget.initialCropData.dx * width;
+                             _dy = widget.initialCropData.dy * height;
+                             _isInitialized = true;
+                          });
+                      } else if (_viewportSize.width != width || _viewportSize.height != height) {
+                        _viewportSize = Size(width, height);
+                      }
+                   });
+
+                   return SizedBox(
+                     width: width,
+                     height: height,
+                     child: ClipRect(
+                      child: GestureDetector(
+                        onScaleStart: _onScaleStart,
+                        onScaleUpdate: _onScaleUpdate,
+                        onScaleEnd: _onScaleEnd,
+                        child: Transform.scale(
+                          scale: _scale,
+                          child: Transform.translate(
+                            // When rendering HERE, we use PIXELS.
+                            // But wait! _dx and _dy are continuously updated in pixels during drag.
+                            // If we pass in Normalized data initially, we must DENORMALIZE it first.
+                            offset: Offset(_dx, _dy),
+                            child: widget.imageFile != null
+                                ? Image.file(
+                                    widget.imageFile!,
+                                    fit: BoxFit.cover, // Match slot behavior
+                                  )
+                                : widget.assetPath != null
+                                    ? Image.asset(
+                                        widget.assetPath!,
+                                        fit: BoxFit.cover, // Match slot behavior
+                                      )
+                                    : Container(
+                                        color: Colors.grey,
+                                        child: const Icon(
+                                          Icons.image,
+                                          color: Colors.white,
+                                          size: 64,
+                                        ),
+                                      ),
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
-                ),
+                   );
+                }
               ),
             ),
           ),
