@@ -71,15 +71,19 @@ class Memory {
       map['photoUrls'] ?? map['images'] ?? map['urls'] ?? []
     );
 
+    // Schema Alignment: Web uses 'caption', Mobile uses 'title'.
+    // We map 'caption' (web) -> 'title' (mobile)
+    final String titleText = map['caption'] ?? map['title'] ?? map['name'] ?? '';
+
     return Memory(
       id: map['id'] ?? id,
       albumId: map['albumId'] ?? '',
-      title: map['title'] ?? map['name'] ?? '',
+      title: titleText, 
       location: map['location'] ?? '',
       date: map['date'] ?? '',
       description: map['description'] ?? '',
       photoUrls: photoUrls,
-      tags: List<String>.from(map['tags'] ?? []),
+      tags: List<String>.from(map['tags'] ?? map['keywords'] ?? []),
       createdAt: createdAtDate,
       createdBy: map['createdBy'] ?? map['authorId'] ?? map['userId'] ?? '',
       authorId: map['authorId'] ?? map['userId'] ?? map['createdBy'] ?? '',

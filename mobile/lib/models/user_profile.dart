@@ -15,7 +15,10 @@ class UserProfile {
     this.photoUrl,
     this.updatedAt,
     this.familyGroupId,
+    this.familyIds = const [],
   });
+
+  final List<String> familyIds;
 
   Map<String, dynamic> toMap() {
     return {
@@ -25,17 +28,37 @@ class UserProfile {
       'photoUrl': photoUrl,
       'updatedAt': updatedAt != null ? Timestamp.fromDate(updatedAt!) : FieldValue.serverTimestamp(),
       'familyGroupId': familyGroupId,
+      'familyGroupId': familyGroupId,
+      'families': familyIds, // Web alignment: Field is named 'families'
     };
   }
 
   factory UserProfile.fromMap(Map<String, dynamic> map) {
+    // Handle both 'families' (Web/Standard) and 'familyIds' (Legacy Mobile)
+    // Handle both 'families' (Web/Standard) and 'familyIds' (Legacy Mobile)
+    // Merge them to ensure no data loss if split across fields
+    final Set<String> allFamilies = {};
+    if (map['families'] != null) {
+      allFamilies.addAll(List<String>.from(map['families']));
+    }
+    if (map['familyIds'] != null) {
+      allFamilies.addAll(List<String>.from(map['familyIds']));
+    }
+    
+    final List<String> families = allFamilies.toList();
+
     return UserProfile(
       uid: map['uid'] ?? '',
       email: map['email'] ?? '',
       name: map['name'] ?? '',
       photoUrl: map['photoUrl'],
-      updatedAt: (map['updatedAt'] as Timestamp?)?.toDate(),
+      updatedAt: map['updatedAt'] is Timestamp 
+          ? (map['updatedAt'] as Timestamp).toDate() 
+          : (map['updatedAt'] is String 
+              ? DateTime.tryParse(map['updatedAt']) 
+              : null),
       familyGroupId: map['familyGroupId'],
+      familyIds: families,
     );
   }
 }

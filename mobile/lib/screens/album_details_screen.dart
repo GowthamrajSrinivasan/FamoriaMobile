@@ -45,19 +45,36 @@ class _AlbumDetailsScreenState extends State<AlbumDetailsScreen> {
       body: StreamBuilder<List<Memory>>(
         stream: _memoryService.getMemoriesStream(albumId: widget.album.id),
         builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            debugPrint('Error loading album ${widget.album.id}: ${snapshot.error}');
+            return Center(
+              child: Text(
+                'Error loading photos\n${snapshot.error}',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.red),
+              ),
+            );
+          }
+
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator(color: Colors.white));
           }
 
           final memories = snapshot.data ?? [];
+          debugPrint('Album ${widget.album.id} loaded: ${memories.length} memories');
+          
           final List<({String url, Memory memory})> entries = [];
           for (var m in memories) {
+            // Filter out memories with no photos to avoid issues
+            if (m.photoUrls.isEmpty) continue;
+            
             for (var u in m.photoUrls) {
               entries.add((url: u, memory: m));
             }
           }
 
           if (entries.isEmpty) {
+            debugPrint('Album has memories but no valid photo entries found.');
             return _buildEmptyState();
           }
 

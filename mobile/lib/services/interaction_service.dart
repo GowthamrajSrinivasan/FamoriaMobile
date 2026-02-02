@@ -2,11 +2,13 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../models/comment.dart';
 import 'notification_service.dart';
+import 'encryption_service.dart';
 
 class InteractionService {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final NotificationService _notificationService = NotificationService();
+  final EncryptionService _encryptionService = EncryptionService();
 
   Future<void> toggleLike({
     required String memoryId,
@@ -47,6 +49,12 @@ class InteractionService {
     final user = _auth.currentUser;
     if (user == null) throw Exception('User must be logged in');
 
+    final fmk = await _encryptionService.getFMK();
+    if (fmk == null) throw Exception('Encryption key missing');
+
+    final postKey = await _encryptionService.derivePostKey(fmk, memoryId);
+    final encryptedText = await _encryptionService.encryptString(text, postKey);
+
     final commentsRef = _firestore.collection('posts').doc(memoryId).collection('comments');
     final parentRef = _firestore.collection('posts').doc(memoryId);
 
@@ -56,7 +64,7 @@ class InteractionService {
       userId: user.uid,
       userName: user.displayName ?? 'Anonymous',
       userAvatar: user.photoURL ?? '',
-      text: text,
+      text: encryptedText, // Store encrypted text
       createdAt: DateTime.now().millisecondsSinceEpoch,
     );
 
@@ -64,7 +72,10 @@ class InteractionService {
     final batch = _firestore.batch();
     
     final newCommentDoc = commentsRef.doc();
-    batch.set(newCommentDoc, newComment.toMap()..['id'] = newCommentDoc.id);
+    final commentData = newComment.toMap()..['id'] = newCommentDoc.id;
+    commentData['isEncrypted'] = true;
+
+    batch.set(newCommentDoc, commentData);
     
     batch.update(parentRef, {
       'commentsCount': FieldValue.increment(1)
@@ -77,7 +88,9 @@ class InteractionService {
       recipientId: postOwnerId,
       type: 'comment',
       photoId: memoryId,
-      message: 'commented: $text',
+      message: 'commented on your memory', // Don't include raw text in notification if it's sensitive? Or keep it plain text here?
+      // Usually notifications are pushed via cloud functions which might not have keys.
+      // For now, I'll keep generic message to be safe.
     );
   }
 
@@ -88,8 +101,30 @@ class InteractionService {
         .collection('comments')
         .orderBy('createdAt', descending: true)
         .snapshots()
-        .map((snapshot) {
-      return snapshot.docs.map((doc) => Comment.fromMap(doc.id, doc.data())).toList();
+        .asyncMap((snapshot) async {
+      final fmk = await _encryptionService.getFMK();
+      
+      // Decrypt all comments in parallel
+      final futures = snapshot.docs.map((doc) async {
+         final data = doc.data();
+         
+         if (data['isEncrypted'] != true || fmk == null) {
+           return Comment.fromMap(doc.id, data);
+         }
+         
+         try {
+           final postKey = await _encryptionService.derivePostKey(fmk, memoryId);
+           final decryptedText = await _encryptionService.decryptString(data['text'], postKey, contextId: doc.id);
+           
+           data['text'] = decryptedText;
+           return Comment.fromMap(doc.id, data);
+         } catch (e) {
+           print('Error decrypting comment ${doc.id}: $e');
+           return Comment.fromMap(doc.id, data);
+         }
+      });
+      
+      return Future.wait(futures);
     });
   }
 }

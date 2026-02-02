@@ -28,6 +28,8 @@ class _CreateAlbumModalState extends State<CreateAlbumModal> {
   bool _isGroupsSelected = true;
   String _selectedCategory = 'General';
   Set<String> _selectedIds = {};
+  UserProfile? _currentUserProfile;
+  bool _isLoadingProfile = true;
 
   final List<String> _categories = [
     'General',
@@ -46,6 +48,7 @@ class _CreateAlbumModalState extends State<CreateAlbumModal> {
       _selectedIds = widget.album!.members.toSet();
       // Current user is always implicit but for editing we keep track of what's stored
     }
+    _fetchCurrentUserProfile();
   }
   
   Future<void> _pickImage() async {
@@ -132,6 +135,28 @@ class _CreateAlbumModalState extends State<CreateAlbumModal> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Error: $e')),
         );
+      }
+    }
+  }
+
+  Future<void> _fetchCurrentUserProfile() async {
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+      if (user != null) {
+        final profile = await _userService.getUserProfile(user.uid);
+        if (mounted) {
+          setState(() {
+            _currentUserProfile = profile;
+            _isLoadingProfile = false;
+          });
+        }
+      } else {
+        if (mounted) setState(() => _isLoadingProfile = false);
+      }
+    } catch (e) {
+      debugPrint('Error fetching user profile: $e');
+      if (mounted) {
+        setState(() => _isLoadingProfile = false);
       }
     }
   }
@@ -421,8 +446,19 @@ class _CreateAlbumModalState extends State<CreateAlbumModal> {
         },
       );
     } else {
+      if (_isLoadingProfile) {
+        return const Padding(
+          padding: EdgeInsets.symmetric(vertical: 20),
+          child: Center(child: CircularProgressIndicator()),
+        );
+      }
+      
+      if (_currentUserProfile == null) {
+         return const SizedBox.shrink();
+      }
+
       return StreamBuilder<List<UserProfile>>(
-        stream: _userService.getUsersStream(),
+        stream: _userService.getUsersInFamiliesStream(_currentUserProfile!.familyIds),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Padding(

@@ -1,7 +1,9 @@
 import 'dart:io';
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:http/http.dart' as http;
+import 'package:cryptography/cryptography.dart';
 import 'encryption_service.dart';
 import 'dart:isolate';
 
@@ -131,6 +133,9 @@ class DecryptionManager {
 
     final fmk = await _encryptionService.getFMK();
     if (fmk == null) throw Exception('FMK missing');
+    
+    final fmkHash = await _encryptionService.getFMKHash();
+    debugPrint('📥 Decrypting $photoId with FMK hash: $fmkHash (${encryptedBytes.length} bytes)');
 
     final decrypted = await _decryptInWorker(encryptedBytes, fmk, photoId);
     
@@ -198,19 +203,68 @@ class DecryptionManager {
     final receivePort = ReceivePort();
     mainSendPort.send(receivePort.sendPort);
 
-    // Reuse service to benefit from its internal _keyCache
-    final encryptionService = EncryptionService();
-
     receivePort.listen((message) async {
       if (message is DecryptJob) {
         try {
-          final photoKey = await encryptionService.derivePhotoKey(message.fmk, message.photoId);
-          final decrypted = await encryptionService.decrypt(message.bytes, photoKey);
+          // Perform encryption directly in isolate without using EncryptionService
+          // (which may have dependencies on Flutter services)
+          final photoKey = await _deriveKeyInIsolate(message.fmk, message.photoId);
+          final decrypted = await _decryptInIsolate(message.bytes, photoKey, message.photoId);
           message.replyPort.send(decrypted);
         } catch (e) {
           message.replyPort.send(e.toString());
         }
       }
     });
+  }
+
+  // Pure Dart key derivation (no Flutter dependencies)
+  static Future<SecretKey> _deriveKeyInIsolate(Uint8List fmk, String photoUuid) async {
+    final hkdf = Hkdf(
+      hmac: Hmac.sha256(),
+      outputLength: 32,
+    );
+    
+    final salt = utf8.encode('famoria-photo-v1');
+    
+    return await hkdf.deriveKey(
+      secretKey: SecretKey(fmk),
+      nonce: salt,
+      info: utf8.encode(photoUuid),
+    );
+  }
+
+  // Pure Dart decryption (no Flutter dependencies)
+  // FIXED: Compatible with Web Crypto API format
+  static Future<Uint8List> _decryptInIsolate(Uint8List encryptedData, SecretKey secretKey, String photoId) async {
+    if (encryptedData.length < 28) {
+      throw Exception('Invalid encrypted data length: ${encryptedData.length} bytes');
+    }
+
+    final algorithm = AesGcm.with256bits();
+    
+    // Extract IV (first 12 bytes)
+    final nonce = encryptedData.sublist(0, 12);
+    
+    // Web format: IV (12) + [Ciphertext + Auth Tag combined]
+    // We need to extract MAC from the DATA portion, not total file
+    final dataWithMac = encryptedData.sublist(12);
+    
+    // Last 16 bytes of DATA are the MAC/Auth Tag
+    final cipherText = dataWithMac.sublist(0, dataWithMac.length - 16);
+    final macBytes = dataWithMac.sublist(dataWithMac.length - 16);
+
+    final secretBox = SecretBox(
+      cipherText,
+      nonce: nonce,
+      mac: Mac(macBytes),
+    );
+
+    final decrypted = await algorithm.decrypt(
+      secretBox,
+      secretKey: secretKey,
+    );
+
+    return Uint8List.fromList(decrypted);
   }
 }

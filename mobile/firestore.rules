@@ -8,8 +8,10 @@ service cloud.firestore {
       // (Simplified: if request.auth.uid == userId OR sharing same familyId)
       allow read: if request.auth != null && (
         request.auth.uid == userId ||
-        (resource.data.families != null && 
-         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.familyId in resource.data.families)
+        (
+          resource.data.families != null && 
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.families.hasAny(resource.data.families)
+        )
       );
       // Users can only create/update/delete their own profile
       allow write: if request.auth != null && request.auth.uid == userId;
@@ -155,11 +157,36 @@ service cloud.firestore {
     }
 
     // Groups - private to creator
+    // Groups - shareable with members
     match /groups/{groupId} {
-      // Only the creator can read or write their own groups
-      allow read, write: if request.auth != null &&
-                           (resource == null || resource.data.createdBy == request.auth.uid) &&
-                           (request.resource == null || request.resource.data.createdBy == request.auth.uid);
+      // Allow read if creator OR member
+      allow read: if request.auth != null && (
+        resource.data.createdBy == request.auth.uid || 
+        request.auth.uid in resource.data.members
+      );
+      
+      // Allow create if authenticated
+      allow create: if request.auth != null && request.resource.data.createdBy == request.auth.uid;
+      
+      // Allow update/delete ONLY if creator
+      allow update, delete: if request.auth != null && resource.data.createdBy == request.auth.uid;
+    }
+
+    // Families - The new collection for Multi-Family Architecture
+    match /families/{familyId} {
+      // Allow read if user is in 'members' map or 'memberIds' array
+      allow read: if request.auth != null && (
+          (resource.data.members != null && resource.data.members[request.auth.uid] != null) ||
+          (resource.data.memberIds != null && request.auth.uid in resource.data.memberIds)
+      );
+      
+      // Allow write (create/update) if user is admin
+      allow write: if request.auth != null && (
+         // Case 1: New document (Create) - User must be admin in the new data
+         (resource == null && request.resource.data.members[request.auth.uid] == 'admin') ||
+         // Case 2: Existing document (Update) - User must be admin in the existing data
+         (resource != null && resource.data.members[request.auth.uid] == 'admin')
+      );
     }
 
     // Videos - authenticated users have full access

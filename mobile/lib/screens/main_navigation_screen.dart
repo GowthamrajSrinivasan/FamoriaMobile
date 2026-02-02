@@ -5,6 +5,7 @@ import 'add_memory_screen.dart';
 import 'store_screen.dart';
 import 'profile_screen.dart';
 import '../widgets/upload_progress_widget.dart';
+import '../services/deep_link_manager.dart';
 
 class MainNavigationScreen extends StatefulWidget {
   const MainNavigationScreen({super.key});
@@ -23,6 +24,22 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     const StoreScreen(),
     const ProfileScreen(),
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    // Initialize Deep Link Manager
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      DeepLinkManager().init(context);
+    });
+  }
+
+  @override
+  void dispose() {
+    DeepLinkManager().dispose();
+    super.dispose();
+  }
+
   void _onItemTapped(int index) {
     if (index == 2) {
       // Navigate to AddMemoryScreen

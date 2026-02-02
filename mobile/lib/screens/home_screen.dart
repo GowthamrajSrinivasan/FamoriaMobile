@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/memory.dart';
 import '../services/memory_service.dart';
 import '../widgets/memory_post_card.dart';
-import '../services/decryption_manager.dart';
+import '../widgets/timeline_view.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -13,15 +13,12 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   final MemoryService _memoryService = MemoryService();
-  final DecryptionManager _decryptionManager = DecryptionManager();
-  final ScrollController _scrollController = ScrollController();
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
 
   @override
   void dispose() {
     _searchController.dispose();
-    _scrollController.dispose();
     super.dispose();
   }
 
@@ -100,43 +97,8 @@ class _HomeScreenState extends State<HomeScreen> {
             
             const SizedBox(height: 30),
             
-            // Your Memories Header
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                   const Text(
-                    'Your Memories',
-                    style: TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.5,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  StreamBuilder<List<Memory>>(
-                    stream: _memoryService.getMemoriesStream(),
-                    builder: (context, snapshot) {
-                      final count = snapshot.data?.length ?? 0;
-                      return Text(
-                        '$count moments capturing precious memories',
-                        style: TextStyle(
-                          fontSize: 15,
-                          color: Colors.grey.shade600, // Darker subtitle
-                          fontWeight: FontWeight.w500,
-                        ),
-                      );
-                    },
-                  ),
-                ],
-              ),
-            ),
-            
-            const SizedBox(height: 25),
-            
-            // List of Memories
-            Expanded(
+            // Timeline View
+             Expanded(
               child: StreamBuilder<List<Memory>>(
                 stream: _memoryService.getMemoriesStream(),
                 builder: (context, snapshot) {
@@ -184,45 +146,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     );
                   }
 
-                  return NotificationListener<ScrollNotification>(
-                    onNotification: (notification) {
-                      if (notification is ScrollEndNotification) {
-                        // Estimate current index based on typical item height (320 + 15 + 19 + 6 + 16 + 6 + 14 + 16 + 6 + 14 + 30 ~= 460)
-                        final double itemHeight = 460.0;
-                        final int currentIndex = (_scrollController.offset / itemHeight).floor();
-                        
-                        final nextIndices = List.generate(3, (i) => currentIndex + i + 1)
-                            .where((i) => i >= 0 && i < memories.length);
-                        
-                        final nextUrls = nextIndices
-                            .map((i) => memories[i].photoUrls)
-                            .expand((urls) => urls)
-                            .toList();
-                            
-                        if (nextUrls.isNotEmpty) {
-                          _decryptionManager.preDecrypt(nextUrls);
-                        }
-                      }
-                      return false;
-                    },
-                    child: ListView.builder(
-                      controller: _scrollController,
-                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 30),
-                      physics: const BouncingScrollPhysics(),
-                      itemCount: memories.length,
-                      itemBuilder: (context, index) {
-                        final memory = memories[index];
-                        return Column(
-                          children: [
-                            MemoryPostCard(
-                              memory: memory,
-                            ),
-                            const SizedBox(height: 30),
-                          ],
-                        );
-                      },
-                    ),
-                  );
+                  return TimelineView(memories: memories);
                 },
               ),
             ),

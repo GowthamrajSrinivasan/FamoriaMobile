@@ -124,7 +124,7 @@ class UploadMemoryTask extends QueueTask {
     provider._updateTaskProgress(0.0, 'Encrypting & Uploading...');
     
     final imageUrls = await memoryService.uploadPhotos(
-      memory.id,
+      memory.albumId,
       photos,
       onBatchProgress: (p) {
         final completed = (p * photos.length).toInt();

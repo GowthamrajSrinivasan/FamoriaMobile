@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import '../models/group.dart';
-import '../services/group_service.dart';
+import '../models/family.dart';
+import '../services/family_service.dart';
 
 class ManageGroupsScreen extends StatefulWidget {
   const ManageGroupsScreen({super.key});
@@ -11,7 +11,7 @@ class ManageGroupsScreen extends StatefulWidget {
 }
 
 class _ManageGroupsScreenState extends State<ManageGroupsScreen> {
-  final GroupService _groupService = GroupService();
+  final FamilyService _familyService = FamilyService();
   final String _currentUserId = FirebaseAuth.instance.currentUser?.uid ?? '';
 
   void _addGroup() {
@@ -20,10 +20,10 @@ class _ManageGroupsScreenState extends State<ManageGroupsScreen> {
       builder: (context) {
         String newGroupName = '';
         return AlertDialog(
-          title: const Text('Add New Group', style: TextStyle(fontWeight: FontWeight.bold)),
+          title: const Text('Add New Family', style: TextStyle(fontWeight: FontWeight.bold)),
           content: TextField(
             onChanged: (value) => newGroupName = value,
-            decoration: const InputDecoration(hintText: "Enter group name"),
+            decoration: const InputDecoration(hintText: "Enter family name"),
             autofocus: true,
           ),
           actions: [
@@ -35,13 +35,13 @@ class _ManageGroupsScreenState extends State<ManageGroupsScreen> {
               onPressed: () async {
                 if (newGroupName.isNotEmpty) {
                   final navigator = Navigator.of(context);
-                  final group = Group(
+                  final family = Family(
                     id: DateTime.now().millisecondsSinceEpoch.toString(),
                     name: newGroupName,
                     createdBy: _currentUserId,
-                    members: [_currentUserId],
+                    members: {_currentUserId: 'admin'}, // Map format
                   );
-                  await _groupService.createGroup(group);
+                  await _familyService.createFamily(family);
                   navigator.pop();
                 }
               },
@@ -54,11 +54,11 @@ class _ManageGroupsScreenState extends State<ManageGroupsScreen> {
     );
   }
 
-  void _removeGroup(Group group) async {
-     await _groupService.deleteGroup(group.id);
+  void _removeGroup(Family family) async {
+     await _familyService.deleteFamily(family.id);
      if (mounted) {
        ScaffoldMessenger.of(context).showSnackBar(
-         SnackBar(content: Text('${group.name} removed')),
+         SnackBar(content: Text('${family.name} removed')),
        );
      }
   }
@@ -78,29 +78,29 @@ class _ManageGroupsScreenState extends State<ManageGroupsScreen> {
           onPressed: () => Navigator.pop(context),
         ),
       ),
-      body: StreamBuilder<List<Group>>(
-        stream: _groupService.getGroupsStream(),
+      body: StreamBuilder<List<Family>>(
+        stream: _familyService.getFamiliesStream(),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
           }
-          final groups = snapshot.data ?? [];
+          final families = snapshot.data ?? [];
 
           return SingleChildScrollView(
             padding: const EdgeInsets.all(24),
             child: Column(
               children: [
-                if (groups.isEmpty)
+                if (families.isEmpty)
                   _buildEmptyState()
                 else
-                  ...groups.map((group) => _buildGroupCard(group)),
+                  ...families.map((family) => _buildGroupCard(family)),
                 
                 const SizedBox(height: 32),
                 
                 ElevatedButton.icon(
                   onPressed: _addGroup,
                   icon: const Icon(Icons.add),
-                  label: const Text('Create New Group', style: TextStyle(fontWeight: FontWeight.bold)),
+                  label: const Text('Create New Family', style: TextStyle(fontWeight: FontWeight.bold)),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFF2891BF),
                     foregroundColor: Colors.white,
@@ -123,11 +123,11 @@ class _ManageGroupsScreenState extends State<ManageGroupsScreen> {
       child: Column(
         children: [
           const SizedBox(height: 60),
-          Icon(Icons.groups_outlined, size: 80, color: Colors.grey.shade300),
+          Icon(Icons.family_restroom, size: 80, color: Colors.grey.shade300),
           const SizedBox(height: 24),
-          const Text('No Groups Yet', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+          const Text('No Families Yet', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
           const SizedBox(height: 12),
-          Text('Create a group to organize your family members.', 
+          Text('Create a family to organize your members.', 
             textAlign: TextAlign.center,
             style: TextStyle(color: Colors.grey.shade600)),
         ],
@@ -135,7 +135,7 @@ class _ManageGroupsScreenState extends State<ManageGroupsScreen> {
     );
   }
 
-  Widget _buildGroupCard(Group group) {
+  Widget _buildGroupCard(Family family) {
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
       padding: const EdgeInsets.all(20),
@@ -170,18 +170,18 @@ class _ManageGroupsScreenState extends State<ManageGroupsScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  group.name,
+                  family.name,
                   style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
                 ),
                 Text(
-                  '${group.members.length} members',
+                  '${family.members.length} members',
                   style: TextStyle(fontSize: 14, color: Colors.grey.shade600, fontWeight: FontWeight.w500),
                 ),
               ],
             ),
           ),
           IconButton(
-            onPressed: () => _removeGroup(group),
+            onPressed: () => _removeGroup(family),
             icon: const Icon(Icons.delete_outline, color: Colors.grey),
           ),
         ],

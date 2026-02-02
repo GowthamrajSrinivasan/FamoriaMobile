@@ -24,7 +24,36 @@ class MemoryService {
       throw Exception('User must be logged in to create a memory');
     }
 
-    await _firestore.collection('posts').doc(memory.id).set(memory.toMap());
+    final fmk = await _encryptionService.getFMK();
+    if (fmk == null) throw Exception('Encryption key missing');
+
+    // Encrypt metadata
+    final postKey = await _encryptionService.derivePostKey(fmk, memory.id);
+    
+    // Prepare metadata for encryption
+    final metadataMap = {
+      'title': memory.title,
+      'description': memory.description,
+      'location': memory.location,
+      'tags': memory.tags,
+    };
+
+    // Encrypt using the new separate-fields approach
+    final encryptedData = await _encryptionService.encryptMetadata(metadataMap, postKey);
+
+    final Map<String, dynamic> data = memory.toMap();
+    
+    // Remove plaintext fields from top level to ensure privacy
+    data.remove('title');
+    data.remove('description');
+    data.remove('location');
+    data.remove('tags');
+    
+    // Add encrypted fields
+    data.addAll(encryptedData);
+    data['isEncrypted'] = true; 
+
+    await _firestore.collection('posts').doc(memory.id).set(data);
     
     // Also update the album's photoCount and updatedAt
     await _firestore.collection('albums').doc(memory.albumId).update({
@@ -33,84 +62,58 @@ class MemoryService {
     });
   }
 
-  Future<List<String>> uploadPhotos(String memoryId, List<File> photos, {Function(double)? onBatchProgress}) async {
-    final user = _auth.currentUser;
-    if (user == null) {
-      throw Exception('User must be logged in to upload photos');
+  Future<Memory> _decryptMemory(DocumentSnapshot doc, Uint8List? fmk) async {
+    final data = doc.data() as Map<String, dynamic>? ?? {};
+    data['isPost'] = true;
+    
+    // If not encrypted or no key, return as is (legacy support)
+    if (data['isEncrypted'] != true || fmk == null) {
+      return Memory.fromMap(doc.id, data);
     }
-
-    final fmk = await _encryptionService.getFMK();
-    if (fmk == null) throw Exception('Encryption key missing');
-
-    List<String> allUrls = [];
-    int completedCount = 0;
     
-    // Process in small batches to balance memory and speed
-    const int batchSize = 3;
-    
-    for (int i = 0; i < photos.length; i += batchSize) {
-      final end = (i + batchSize < photos.length) ? i + batchSize : photos.length;
-      final batch = photos.sublist(i, end);
+    try {
+      final postKey = await _encryptionService.derivePostKey(fmk, doc.id);
       
-      List<Future<String>> batchTasks = [];
-      
-      for (var photo in batch) {
-        final photoUuid = _uuid.v4();
+      // Check for new metadata format
+      if (data.containsKey('encryptedMetadata') && 
+          data.containsKey('metadataIv') && 
+          data.containsKey('metadataAuthTag')) {
+            
+        final decryptedMap = await _encryptionService.decryptMetadata(
+          data['encryptedMetadata'],
+          data['metadataIv'],
+          data['metadataAuthTag'],
+          postKey,
+        );
         
-        // 1. Read bytes
-        final photoBytes = await photo.readAsBytes();
+        // Merge decrypted fields back into data
+        data.addAll(decryptedMap);
         
-        // 2. Encrypt (serial within the batch to avoid CPU spikes)
-        final encryptedBytes = await compute(_encryptAndDeriveTask, {
-          'data': photoBytes,
-          'fmk': fmk,
-          'photoUuid': photoUuid,
-        });
-
-        // 3. Start upload (don't await here, allow batch parallelization)
-        final uploadFuture = uploadSingleEncryptedPhoto(user.uid, photoUuid, encryptedBytes).then((url) {
-          completedCount++;
-          if (onBatchProgress != null) {
-            onBatchProgress(completedCount / photos.length);
+      } else {
+        // Fallback to legacy individual field decryption
+        final decryptedTitle = await _encryptionService.decryptString(data['title'], postKey, contextId: doc.id);
+        final decryptedDescription = await _encryptionService.decryptString(data['description'], postKey, contextId: doc.id);
+        final decryptedLocation = await _encryptionService.decryptString(data['location'], postKey, contextId: doc.id);
+        
+        List<String> decryptedTags = [];
+        if (data['tags'] is List) {
+          for (final tag in data['tags']) {
+            decryptedTags.add(await _encryptionService.decryptString(tag, postKey, contextId: doc.id));
           }
-          return url;
-        });
+        }
         
-        batchTasks.add(uploadFuture);
+        data['title'] = decryptedTitle;
+        data['description'] = decryptedDescription;
+        data['location'] = decryptedLocation;
+        data['tags'] = decryptedTags;
       }
       
-      // Wait for the current batch of uploads to finish before starting next batch
-      final batchUrls = await Future.wait(batchTasks);
-      allUrls.addAll(batchUrls);
+      return Memory.fromMap(doc.id, data);
+    } catch (e) {
+      debugPrint('Failed to decrypt memory ${doc.id}: $e');
+      // Return with raw (encrypted) data if decryption fails, so app doesn't crash
+      return Memory.fromMap(doc.id, data);
     }
-    
-    return allUrls;
-  }
-
-  Future<String> uploadSingleEncryptedPhoto(String authorId, String photoId, Uint8List data) async {
-    final String path = 'photos/$authorId/$photoId.enc';
-    final ref = _storage.ref().child(path);
-    
-    final uploadTask = ref.putData(data, SettableMetadata(contentType: 'application/octet-stream'));
-    await uploadTask;
-    return await ref.getDownloadURL();
-  }
-
-  Future<String> uploadSinglePhoto(String authorId, File photo, [Function(double)? onProgress]) async {
-    final String path = 'photos/$authorId/photo_${DateTime.now().millisecondsSinceEpoch}_${photo.path.split('/').last}';
-    final ref = _storage.ref().child(path);
-    
-    final uploadTask = ref.putFile(photo);
-    
-    if (onProgress != null) {
-      uploadTask.snapshotEvents.listen((TaskSnapshot snapshot) {
-        final progress = snapshot.bytesTransferred / snapshot.totalBytes;
-        onProgress(progress);
-      });
-    }
-
-    await uploadTask;
-    return await ref.getDownloadURL();
   }
 
   Stream<List<Memory>> getMemoriesStream({String? albumId}) {
@@ -121,26 +124,22 @@ class MemoryService {
 
     Query query;
     if (albumId != null) {
-      // Use albumId + createdAt index (lines 35-48 in firestore.indexes.json)
       query = _firestore.collection('posts')
           .where('albumId', isEqualTo: albumId)
           .orderBy('createdAt', descending: true);
     } else {
-      // Use authorId + createdAt index (lines 120-131 in firestore.indexes.json)
-      // Note: We standardize on authorId for background-created posts
       query = _firestore.collection('posts')
           .where('authorId', isEqualTo: user.uid)
           .orderBy('createdAt', descending: true);
     }
 
-    return query.snapshots()
-        .map((snapshot) {
-      return snapshot.docs.map((doc) {
-        final data = doc.data() as Map<String, dynamic>? ?? {};
-        // Unified Type Discriminator: Memory/Post always true
-        data['isPost'] = true;
-        return Memory.fromMap(doc.id, data);
-      }).toList();
+    // Use asyncMap to handle decryption
+    return query.snapshots().asyncMap((snapshot) async {
+      final fmk = await _encryptionService.getFMK();
+      
+      // Process all docs in parallel
+      final futures = snapshot.docs.map((doc) => _decryptMemory(doc, fmk));
+      return Future.wait(futures);
     });
   }
 
@@ -148,7 +147,7 @@ class MemoryService {
     // 1. Direct fetch
     var doc = await _firestore.collection('posts').doc(memoryId).get();
     
-    // 2. Fallback query if not found (handles ID mismatch/migrations)
+    // 2. Fallback query if not found
     if (!doc.exists || doc.data() == null) {
       final query = await _firestore.collection('posts')
           .where('id', isEqualTo: memoryId)
@@ -161,17 +160,62 @@ class MemoryService {
       doc = query.docs.first;
     }
 
-    final data = doc.data() ?? {};
-    data['isPost'] = true;
-    return Memory.fromMap(doc.id, data);
+    final fmk = await _encryptionService.getFMK();
+    return _decryptMemory(doc, fmk);
   }
 
   Stream<Memory> getMemoryStream(String memoryId) {
-    return _firestore.collection('posts').doc(memoryId).snapshots().map((doc) {
-      final data = doc.data() ?? {};
-      data['isPost'] = true;
-      return Memory.fromMap(doc.id, data);
+    return _firestore.collection('posts').doc(memoryId).snapshots().asyncMap((doc) async {
+      final fmk = await _encryptionService.getFMK();
+      return _decryptMemory(doc, fmk);
     });
+  }
+
+  Future<List<String>> uploadPhotos(
+    String albumId,
+    List<File> photos, {
+    Function(double)? onBatchProgress,
+  }) async {
+    final fmk = await _encryptionService.getFMK();
+    if (fmk == null) throw Exception('Encryption key missing');
+
+    final List<String> urls = [];
+    final int totalBytes = photos.fold(0, (sum, f) => sum + f.lengthSync());
+    int uploadedBytes = 0;
+
+    for (var i = 0; i < photos.length; i++) {
+      final file = photos[i];
+      final photoId = _uuid.v4(); // Generate unique photo ID
+      final path = 'albums/$albumId/photos/$photoId.enc';
+      
+      final fileBytes = await file.readAsBytes();
+
+      // Encrypt
+      final photoKey = await _encryptionService.derivePhotoKey(fmk, photoId);
+      final encryptedBytes = await _encryptionService.encrypt(fileBytes, photoKey);
+
+      // Upload
+      final ref = _storage.ref().child(path);
+      final metadata = SettableMetadata(
+        contentType: 'application/octet-stream',
+        customMetadata: {'originalName': file.path.split('/').last},
+      );
+      
+      final task = ref.putData(encryptedBytes, metadata);
+      
+      // Monitor task progress if needed, for now just await completion
+      await task;
+      
+      final url = await ref.getDownloadURL();
+      urls.add(url);
+
+      uploadedBytes += fileBytes.length;
+      if (onBatchProgress != null && totalBytes > 0) {
+        onBatchProgress(uploadedBytes / totalBytes);
+      }
+    }
+
+    return urls;
   }
 }
 

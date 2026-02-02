@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../models/user_profile.dart';
 
@@ -7,6 +8,25 @@ class UserService {
   Stream<List<UserProfile>> getUsersStream() {
     return _firestore.collection('users').snapshots().map((snapshot) {
       return snapshot.docs.map((doc) => UserProfile.fromMap(doc.data())).toList();
+    });
+  }
+
+  Stream<List<UserProfile>> getUsersInFamiliesStream(List<String> familyIds) {
+    if (familyIds.isEmpty) return Stream.value([]);
+    
+    // Limit to 10 for array-contains-any limitation
+    // In a real app we might need to merge multiple queries, but for now we take the first 10
+    final limitedIds = familyIds.length > 10 ? familyIds.sublist(0, 10) : familyIds;
+
+    return _firestore
+        .collection('users')
+        .where('families', arrayContainsAny: limitedIds)
+        .snapshots()
+        .map((snapshot) {
+      return snapshot.docs.map((doc) => UserProfile.fromMap(doc.data())).toList();
+    }).handleError((e) {
+      debugPrint('Error in getUsersInFamiliesStream: $e');
+      return <UserProfile>[]; // Return empty list on error
     });
   }
 

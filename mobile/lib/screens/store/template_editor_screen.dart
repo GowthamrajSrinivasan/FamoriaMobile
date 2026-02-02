@@ -8,6 +8,12 @@ import '../../services/pdf_export_service.dart';
 import '../../services/template_library_service.dart';
 import 'template_library_modal.dart';
 import '../../widgets/image_crop_editor.dart';
+import 'package:screenshot/screenshot.dart';
+import 'package:gal/gal.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:flutter_colorpicker/flutter_colorpicker.dart';
+import 'dart:typed_data';
+import 'package:uuid/uuid.dart';
 
 class TemplateEditorScreen extends StatefulWidget {
   final Template template;
@@ -16,6 +22,22 @@ class TemplateEditorScreen extends StatefulWidget {
 
   @override
   State<TemplateEditorScreen> createState() => _TemplateEditorScreenState();
+}
+
+class CustomTextOverlay {
+  String id;
+  String text;
+  Color color;
+  double fontSize;
+  Offset position;
+
+  CustomTextOverlay({
+    required this.id,
+    this.text = 'New Text',
+    this.color = Colors.black,
+    this.fontSize = 24,
+    this.position = const Offset(100, 100),
+  });
 }
 
 class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
@@ -30,6 +52,13 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
   String? _backgroundAssetId;
   String? _dateStyleAssetId;
   Map<String, String> _photoAssetIds = {};
+  
+  // New features state
+  final ScreenshotController _screenshotController = ScreenshotController();
+  final List<CustomTextOverlay> _customTexts = [];
+  final Map<String, ColorFilter?> _imageFilters = {};
+  Color? _backgroundColor;
+  Color _pickerColor = Colors.white; // Current color in picker
 
   @override
   void initState() {
@@ -188,6 +217,250 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
     }
   }
 
+  Future<void> _saveToGallery() async {
+    // Check/Request permissions via helper or handled by Gal mostly
+    // For now, we keep permission_handler as good practice, though Gal manages most modern cases
+    Map<Permission, PermissionStatus> statuses = await [
+      Permission.storage,
+      Permission.photos,
+    ].request();
+
+    // Note: Android 13+ (SDK 33) uses photos permission effectively or no special permission for MedaiaStore adds
+    // Gal handles exceptions well if permission is missing.
+
+    setState(() => _isGenerating = true);
+    try {
+      final Uint8List? imageBytes = await _screenshotController.capture();
+      
+      if (imageBytes != null) {
+        // Save using Gal
+        await Gal.putImageBytes(
+          imageBytes,
+          name: "famoria_collage_${DateTime.now().millisecondsSinceEpoch}",
+        );
+        
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Saved to Gallery')),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error saving to gallery: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isGenerating = false);
+    }
+  }
+
+  void _addCustomText() {
+    setState(() {
+      _customTexts.add(CustomTextOverlay(
+        id: const Uuid().v4(),
+      ));
+    });
+  }
+
+  void _editCustomText(CustomTextOverlay textOverlay) {
+    TextEditingController textCtrl = TextEditingController(text: textOverlay.text);
+    Color currentColor = textOverlay.color;
+    double currentSize = textOverlay.fontSize;
+
+    showDialog(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setState) {
+          return AlertDialog(
+            title: const Text('Edit Text'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(controller: textCtrl, decoration: const InputDecoration(labelText: 'Text')),
+                  const SizedBox(height: 16),
+                  const Text('Size'),
+                  Slider(
+                    value: currentSize,
+                    min: 10,
+                    max: 100,
+                    divisions: 90,
+                    label: currentSize.round().toString(),
+                    onChanged: (val) => setState(() => currentSize = val),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text('Color'),
+                  BlockPicker(
+                    pickerColor: currentColor,
+                    onColorChanged: (color) => setState(() => currentColor = color),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () {
+                  setState(() {
+                    _customTexts.removeWhere((t) => t.id == textOverlay.id);
+                  });
+                  Navigator.pop(context);
+                  // Update parent state
+                  this.setState(() {}); 
+                },
+                child: const Text('Delete', style: TextStyle(color: Colors.red)),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed: () {
+                   this.setState(() {
+                     final index = _customTexts.indexWhere((t) => t.id == textOverlay.id);
+                     if (index != -1) {
+                       _customTexts[index] = CustomTextOverlay(
+                         id: textOverlay.id,
+                         text: textCtrl.text,
+                         color: currentColor,
+                         fontSize: currentSize,
+                         position: textOverlay.position,
+                       );
+                     }
+                   });
+                   Navigator.pop(context);
+                },
+                child: const Text('Save'),
+              ),
+            ],
+          );
+        }
+      ),
+    );
+  }
+
+  void _pickBackgroundColor() {
+     showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Pick Background Color'),
+        content: SingleChildScrollView(
+          child: ColorPicker(
+            pickerColor: _pickerColor,
+            onColorChanged: (color) => _pickerColor = color,
+          ),
+        ),
+        actions: [
+          TextButton(
+             onPressed: () {
+               setState(() {
+                 _backgroundColor = _pickerColor;
+                 _backgroundAssetId = null; // Clear asset if solid color chosen
+                 _backgroundFile = null;
+               });
+               Navigator.of(context).pop();
+             },
+             child: const Text('Select'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showFilterSelector(String slotId) {
+    // Basic Color Filters
+    final filters = <String, ColorFilter?>{
+      'None': null,
+      'B&W': const ColorFilter.mode(Colors.grey, BlendMode.saturation),
+      'Sepia': const ColorFilter.matrix([
+        0.393, 0.769, 0.189, 0, 0,
+        0.349, 0.686, 0.168, 0, 0,
+        0.272, 0.534, 0.131, 0, 0,
+        0, 0, 0, 1, 0,
+      ]),
+      'Invert': const ColorFilter.matrix([
+        -1, 0, 0, 0, 255,
+        0, -1, 0, 0, 255,
+        0, 0, -1, 0, 255,
+        0, 0, 0, 1, 0,
+      ]),
+      'Vivid': const ColorFilter.matrix([
+        1.2, 0, 0, 0, 0,
+        0, 1.2, 0, 0, 0,
+        0, 0, 1.2, 0, 0,
+        0, 0, 0, 1, 0,
+      ]), // Saturation boost approximation
+    };
+
+    showModalBottomSheet(
+      context: context,
+      builder: (context) {
+        return Container(
+          height: 150,
+          padding: const EdgeInsets.all(16),
+          child: Column(
+             crossAxisAlignment: CrossAxisAlignment.start,
+             children: [
+               const Text('Apply Filter', style: TextStyle(fontWeight: FontWeight.bold)),
+               const SizedBox(height: 10),
+               Expanded(
+                 child: ListView(
+                   scrollDirection: Axis.horizontal,
+                   children: filters.entries.map((entry) {
+                     return GestureDetector(
+                       onTap: () {
+                         setState(() {
+                           _imageFilters[slotId] = entry.value;
+                         });
+                         Navigator.pop(context);
+                       },
+                       child: Container(
+                         margin: const EdgeInsets.only(right: 12),
+                         width: 80,
+                         color: Colors.grey.shade200,
+                         alignment: Alignment.center,
+                         child: Text(entry.key),
+                       ),
+                     );
+                   }).toList(),
+                 ),
+               )
+             ],
+          ),
+        );
+      }
+    );
+  }
+
+  void _swapImages(String slotId1, String slotId2) {
+    setState(() {
+       // Swap Files
+       final file1 = _photos[slotId1];
+       final file2 = _photos[slotId2];
+       if (file1 != null) _photos[slotId2] = file1; else _photos.remove(slotId2);
+       if (file2 != null) _photos[slotId1] = file2; else _photos.remove(slotId1);
+
+       // Swap Assets
+       final asset1 = _photoAssetIds[slotId1];
+       final asset2 = _photoAssetIds[slotId2];
+       if (asset1 != null) _photoAssetIds[slotId2] = asset1; else _photoAssetIds.remove(slotId2);
+       if (asset2 != null) _photoAssetIds[slotId1] = asset2; else _photoAssetIds.remove(slotId1);
+
+       // Swap Crops
+       final crop1 = _crops[slotId1];
+       final crop2 = _crops[slotId2];
+       if (crop1 != null) _crops[slotId2] = crop1; else _crops.remove(slotId2);
+       if (crop2 != null) _crops[slotId1] = crop2; else _crops.remove(slotId1);
+       
+       // Swap Filters
+       final filter1 = _imageFilters[slotId1];
+       final filter2 = _imageFilters[slotId2];
+       if (filter1 != null) _imageFilters[slotId2] = filter1; else _imageFilters.remove(slotId2);
+       if (filter2 != null) _imageFilters[slotId1] = filter2; else _imageFilters.remove(slotId1);
+    });
+  }
+
   void _openCropEditor(String slotId) {
     File? imageFile = _photos[slotId];
     String? assetPath;
@@ -228,27 +501,88 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
     );
   }
 
+  void _showSlotOptions(String slotId) {
+    showModalBottomSheet(
+      context: context,
+      builder: (context) => Container(
+        padding: const EdgeInsets.all(16),
+        height: 150,
+        child: Column(
+          children: [
+            const Text('Image Options', style: TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 16),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              children: [
+                _buildOptionIcon(Icons.edit, 'Crop', () { Navigator.pop(context); _openCropEditor(slotId); }),
+                _buildOptionIcon(Icons.photo_filter, 'Filter', () { Navigator.pop(context); _showFilterSelector(slotId); }),
+                _buildOptionIcon(Icons.refresh, 'Replace', () { Navigator.pop(context); _showTemplateLibrary(TemplateCategory.photos, slotId: slotId); }),
+                _buildOptionIcon(Icons.delete, 'Remove', () { 
+                  setState(() {
+                    _photos.remove(slotId);
+                    _photoAssetIds.remove(slotId);
+                    _crops.remove(slotId);
+                    _imageFilters.remove(slotId);
+                  });
+                  Navigator.pop(context); 
+                }),
+              ],
+            )
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildOptionIcon(IconData icon, String label, VoidCallback onTap) {
+    return InkWell(
+      onTap: onTap,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 28),
+          const SizedBox(height: 4),
+          Text(label, style: const TextStyle(fontSize: 12)),
+        ],
+      ),
+    );
+  }
+
   Widget _buildPreviewImage(String slotId) {
+    Widget image;
     // Check if we have a local file
     if (_photos.containsKey(slotId)) {
-      return Image.file(_photos[slotId]!, fit: BoxFit.cover);
+      image = Image.file(_photos[slotId]!, fit: BoxFit.cover);
     }
-
     // Check if we have a template asset
-    if (_photoAssetIds.containsKey(slotId)) {
+    else if (_photoAssetIds.containsKey(slotId)) {
       final assetId = _photoAssetIds[slotId]!;
       final asset = TemplateLibraryService.getAssetById(assetId);
       if (asset != null) {
-        return Image.asset(asset.assetPath, fit: BoxFit.cover,
+        image = Image.asset(asset.assetPath, fit: BoxFit.cover,
           errorBuilder: (ctx, err, stack) => const Icon(Icons.image, color: Colors.white),
         );
+      } else {
+         image = const Icon(Icons.add_photo_alternate, color: Colors.white);
       }
+    } else {
+      image = const Icon(Icons.add_photo_alternate, color: Colors.white);
     }
 
-    return const Icon(Icons.add_photo_alternate, color: Colors.white);
+    // Apply Filter
+    final filter = _imageFilters[slotId];
+    if (filter != null) {
+      return ColorFiltered(colorFilter: filter, child: image);
+    }
+    return image;
   }
 
   Widget _buildBackgroundPreview() {
+    // Solid Color
+    if (_backgroundColor != null) {
+      return Container(color: _backgroundColor);
+    }
+
     // Local file takes precedence
     if (_backgroundFile != null) {
       return Image.file(_backgroundFile!, fit: BoxFit.cover);
@@ -268,6 +602,28 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
     return Container(color: const Color(0xFFFFE6E6));
   }
 
+  Widget _buildDateStylePreview() {
+    // Local file takes precedence
+    if (_dateStyleFile != null) {
+      return Image.file(_dateStyleFile!, fit: BoxFit.contain);
+    }
+
+    // Check template asset
+    if (_dateStyleAssetId != null && !_dateStyleAssetId!.startsWith('local_')) {
+      final asset = TemplateLibraryService.getAssetById(_dateStyleAssetId!);
+      if (asset != null) {
+        return Image.asset(asset.assetPath, fit: BoxFit.contain,
+           // If asset fails, don't render anything (transparent)
+           errorBuilder: (ctx, err, stack) => const SizedBox(),
+        );
+      }
+    }
+    
+    // If no explicit selection but it's a calendar, maybe show default?
+    // For now, return empty if nothing selected
+    return const SizedBox();
+  }
+
   @override
   Widget build(BuildContext context) {
     final bool isLandscape = widget.template.pageSize.contains('Landscape');
@@ -279,16 +635,10 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
         title: Text(widget.template.name),
         actions: [
           IconButton(
-            icon: const Icon(Icons.wallpaper),
-            onPressed: () => _showTemplateLibrary(TemplateCategory.backgrounds),
-            tooltip: 'Change Background',
+             icon: const Icon(Icons.save_alt),
+             onPressed: _saveToGallery,
+             tooltip: 'Save to Gallery',
           ),
-          if (widget.template.type == TemplateType.calendar)
-            IconButton(
-              icon: const Icon(Icons.calendar_today),
-              onPressed: () => _showTemplateLibrary(TemplateCategory.dateStyles),
-              tooltip: 'Change Date Style',
-            ),
           IconButton(
             icon: const Icon(Icons.print),
             onPressed: _isGenerating ? null : _exportPdf,
@@ -305,128 +655,157 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
                   child: SingleChildScrollView(
                     child: Padding(
                       padding: const EdgeInsets.all(16.0),
-                      child: AspectRatio(
-                        aspectRatio: aspectRatio, 
-                        child: LayoutBuilder(
-                          builder: (context, constraints) {
-                            final scale = constraints.maxWidth / baseWidth;
-                            
-                            return Container(
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black.withOpacity(0.1),
-                                    blurRadius: 10,
-                                  )
-                                ]
-                              ),
-                              child: Stack(
-                                children: [
-                                  // Background
-                                  Positioned.fill(
-                                    child: _buildBackgroundPreview(),
-                                  ),
-                        
-                                  // Slots
-                                  ...widget.template.slots.map((slot) {
-                                    final hasImage = _photos.containsKey(slot.id) || 
-                                                    _photoAssetIds.containsKey(slot.id);
-                                    final cropData = _crops[slot.id] ?? CropData();
+                      child: Screenshot(
+                        controller: _screenshotController,
+                        child: AspectRatio(
+                          aspectRatio: aspectRatio, 
+                          child: LayoutBuilder(
+                            builder: (context, constraints) {
+                              final scale = constraints.maxWidth / baseWidth;
+                              
+                              return Container(
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black.withOpacity(0.1),
+                                      blurRadius: 10,
+                                    )
+                                  ]
+                                ),
+                                child: Stack(
+                                  children: [
+                                    // Background
+                                    Positioned.fill(
+                                      child: _buildBackgroundPreview(),
+                                    ),
                                     
-                                    return Positioned(
-                                      left: slot.x * scale,
-                                      top: slot.y * scale,
-                                      width: slot.width * scale,
-                                      height: slot.height * scale,
-                                      child: GestureDetector(
-                                        onTap: () => _showTemplateLibrary(
-                                          TemplateCategory.photos,
-                                          slotId: slot.id,
-                                        ),
-                                        onLongPress: hasImage ? () => _openCropEditor(slot.id) : null,
-                                        child: Container(
-                                          decoration: BoxDecoration(
-                                            color: Colors.grey.withOpacity(0.3),
-                                            border: Border.all(
-                                              color: hasImage 
-                                                ? Theme.of(context).primaryColor.withOpacity(0.5)
-                                                : Colors.grey.shade400,
-                                              width: hasImage ? 2 : 1,
-                                            ),
+                                    // Date Style / Calendar Overlay
+                                    if (widget.template.type == TemplateType.calendar)
+                                      Positioned.fill(
+                                        child: _buildDateStylePreview(),
+                                      ),
+                          
+                                    // Slots
+                                    ...widget.template.slots.map((slot) {
+                                      final hasImage = _photos.containsKey(slot.id) || 
+                                                      _photoAssetIds.containsKey(slot.id);
+                                      final cropData = _crops[slot.id] ?? CropData();
+                                      
+                                      final content = Container(
+                                        decoration: BoxDecoration(
+                                          color: Colors.grey.withOpacity(0.3),
+                                          border: Border.all(
+                                            color: hasImage 
+                                              ? Theme.of(context).primaryColor.withOpacity(0.5)
+                                              : Colors.grey.shade400,
+                                            width: hasImage ? 2 : 1,
                                           ),
-                                          child: Stack(
-                                            children: [
-                                              // Image with crop transformation
-                                              ClipRect(
-                                                child: Transform.scale(
-                                                  scale: cropData.scale,
-                                                  child: Transform.translate(
-                                                    offset: Offset(cropData.dx, cropData.dy),
-                                                    child: _buildPreviewImage(slot.id),
-                                                  ),
+                                        ),
+                                        child: Stack(
+                                          children: [
+                                            // Image with crop transformation
+                                            ClipRect(
+                                              child: Transform.scale(
+                                                scale: cropData.scale,
+                                                child: Transform.translate(
+                                                  offset: Offset(cropData.dx, cropData.dy),
+                                                  child: _buildPreviewImage(slot.id),
                                                 ),
                                               ),
-                                              // Long-press hint when image exists
-                                              if (hasImage)
-                                                Positioned(
-                                                  bottom: 4,
-                                                  right: 4,
-                                                  child: Container(
-                                                    padding: const EdgeInsets.symmetric(
-                                                      horizontal: 6,
-                                                      vertical: 2,
-                                                    ),
-                                                    decoration: BoxDecoration(
-                                                      color: Colors.black.withOpacity(0.6),
-                                                      borderRadius: BorderRadius.circular(4),
-                                                    ),
-                                                    child: Row(
-                                                      mainAxisSize: MainAxisSize.min,
-                                                      children: [
-                                                        Icon(
-                                                          Icons.touch_app,
-                                                          size: 10 * scale,
-                                                          color: Colors.white,
-                                                        ),
-                                                        SizedBox(width: 2 * scale),
-                                                        Text(
-                                                          'Hold to adjust',
-                                                          style: TextStyle(
-                                                            color: Colors.white,
-                                                            fontSize: 8 * scale,
-                                                          ),
-                                                        ),
-                                                      ],
-                                                    ),
-                                                  ),
-                                                ),
-                                            ],
+                                            ),
+                                          ],
+                                        ),
+                                      );
+
+                                      return Positioned(
+                                        left: slot.x * scale,
+                                        top: slot.y * scale,
+                                        width: slot.width * scale,
+                                        height: slot.height * scale,
+                                        child: DragTarget<String>(
+                                          onAccept: (fromSlot) {
+                                             if (fromSlot != slot.id) _swapImages(fromSlot, slot.id);
+                                          },
+                                          builder: (context, _, __) {
+                                            return LongPressDraggable<String>(
+                                              data: slot.id,
+                                              feedback: Opacity(
+                                                opacity: 0.7, 
+                                                child: SizedBox(
+                                                  width: slot.width * scale,
+                                                  height: slot.height * scale,
+                                                  child: Material(child: _buildPreviewImage(slot.id)) // Needs material for feedback usually
+                                                )
+                                              ),
+                                              childWhenDragging: Opacity(opacity: 0.3, child: content),
+                                              child: GestureDetector(
+                                                onTap: () {
+                                                  if (hasImage) {
+                                                    _showSlotOptions(slot.id);
+                                                  } else {
+                                                    _showTemplateLibrary(TemplateCategory.photos, slotId: slot.id);
+                                                  }
+                                                },
+                                                child: content,
+                                              ),
+                                            );
+                                          }
+                                        ),
+                                      );
+                                    }),
+                          
+                                    // Static Texts
+                                    ...widget.template.texts.map((text) {
+                                      return Positioned(
+                                        left: text.x * scale,
+                                        top: text.y * scale,
+                                        child: Text(
+                                          text.defaultValue,
+                                          style: TextStyle(
+                                            fontSize: text.fontSize * scale,
+                                            fontFamily: text.font,
+                                            color: Color(text.color).withOpacity(1.0),
                                           ),
                                         ),
-                                      ),
-                                    );
-                                  }),
-                        
-                                  // Texts
-                                  ...widget.template.texts.map((text) {
-                                    return Positioned(
-                                      left: text.x * scale,
-                                      top: text.y * scale,
-                                      child: Text(
-                                        text.defaultValue,
-                                        style: TextStyle(
-                                          fontSize: text.fontSize * scale,
-                                          fontFamily: text.font,
-                                          color: Color(text.color).withOpacity(1.0),
+                                      );
+                                    }),
+
+                                    // Custom Texts
+                                    ..._customTexts.map((textOverlay) {
+                                      return Positioned(
+                                        left: textOverlay.position.dx * scale,
+                                        top: textOverlay.position.dy * scale,
+                                        child: GestureDetector(
+                                          onPanUpdate: (details) {
+                                            setState(() {
+                                              textOverlay.position += details.delta / scale;
+                                            });
+                                          },
+                                          onTap: () => _editCustomText(textOverlay),
+                                          child: Text(
+                                            textOverlay.text,
+                                            style: TextStyle(
+                                              fontSize: textOverlay.fontSize * scale,
+                                              color: textOverlay.color,
+                                              fontWeight: FontWeight.bold,
+                                              shadows: [
+                                                Shadow(
+                                                  blurRadius: 2.0,
+                                                  color: Colors.black.withOpacity(0.5),
+                                                  offset: const Offset(1.0, 1.0),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
                                         ),
-                                      ),
-                                    );
-                                  }),
-                                ],
-                              ),
-                            );
-                          }
+                                      );
+                                    }),
+                                  ],
+                                ),
+                              );
+                            }
+                          ),
                         ),
                       ),
                     ),
@@ -438,32 +817,21 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
                 color: Colors.grey.shade100,
                 child: Column(
                   children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Icon(Icons.touch_app, size: 16),
-                        const SizedBox(width: 4),
-                        const Text('Tap to add image'),
-                        const SizedBox(width: 16),
-                        Icon(Icons.pan_tool, size: 16, color: Colors.grey.shade700),
-                        const SizedBox(width: 4),
-                        Text('Hold to adjust', style: TextStyle(color: Colors.grey.shade700)),
-                      ],
-                    ),
+                    const Text('Tap Image for Options • Hold & Drag to Swap', style: TextStyle(color: Colors.grey)),
                     const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        Chip(
-                          avatar: const Icon(Icons.wallpaper, size: 16),
-                          label: Text(_backgroundAssetId != null ? 'Custom BG' : 'Default BG'),
-                        ),
-                        if (widget.template.type == TemplateType.calendar)
-                          Chip(
-                            avatar: const Icon(Icons.calendar_today, size: 16),
-                            label: Text(_dateStyleAssetId != null ? 'Custom Dates' : 'Default Dates'),
-                          ),
-                      ],
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                           _buildControlChip(Icons.add_a_photo, 'Add/Replace', null),
+                           const SizedBox(width: 8),
+                           _buildControlChip(Icons.text_fields, 'Add Text', _addCustomText),
+                           const SizedBox(width: 8),
+                           _buildControlChip(Icons.format_color_fill, 'Back Color', _pickBackgroundColor),
+                           const SizedBox(width: 8),
+                           _buildControlChip(Icons.wallpaper, 'Back Image', () => _showTemplateLibrary(TemplateCategory.backgrounds)),
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -471,5 +839,13 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
             ],
           ),
     );
+  }
+
+  Widget _buildControlChip(IconData icon, String label, VoidCallback? onTap) {
+     return ActionChip(
+       avatar: Icon(icon, size: 16),
+       label: Text(label),
+       onPressed: onTap,
+     );
   }
 }

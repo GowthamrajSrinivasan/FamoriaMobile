@@ -103,24 +103,38 @@ class AuthService extends ChangeNotifier {
     }, SetOptions(merge: true));
   }
 
+  // Backup a specific family key to Drive manually (e.g., on creation)
+  Future<void> backupFamilyKey(String familyId, Uint8List key) async {
+    // Only works if signed in with Google
+    if (await _googleSignIn.isSignedIn()) {
+      await _encryptionService.syncFMKToDrive(_googleSignIn, familyId, key);
+    }
+  }
+
   Future<void> _handleFMKSync() async {
-    final localFMK = await _encryptionService.getFMK();
+    const defaultFamilyId = 'primary_family'; // simplified for single-family MVP
+    
+    // Check if we have a key for the family locally
+    final localFMK = await _encryptionService.getFMK(defaultFamilyId);
+    
     if (localFMK == null) {
       // Try to fetch from Google Drive AppData
-      final driveFMK = await _encryptionService.fetchFMKFromDrive(_googleSignIn);
+      final driveFMK = await _encryptionService.fetchFMKFromDrive(_googleSignIn, defaultFamilyId);
+      
       if (driveFMK != null) {
-        await _encryptionService.saveFMK(driveFMK);
+        // Restore found key locally
+        await _encryptionService.saveFMK(defaultFamilyId, driveFMK);
       } else {
-        // Not found in Drive, generate new and save
+        // Not found in Drive either, generate new key
         final newFMK = await _encryptionService.generateFMK();
-        await _encryptionService.saveFMK(newFMK);
-        // Sync to Google Drive AppData
-        await _encryptionService.syncFMKToDrive(_googleSignIn, newFMK);
+        
+        // Save locally and sync to Drive
+        await _encryptionService.saveFMK(defaultFamilyId, newFMK);
+        await _encryptionService.syncFMKToDrive(_googleSignIn, defaultFamilyId, newFMK);
       }
     } else {
-      // Local exists, ensure it's synced to Drive (lazy sync)
-      // In a real app, you might want a more robust sync check
-      await _encryptionService.syncFMKToDrive(_googleSignIn, localFMK);
+      // Local key exists, ensure it's backed up to Drive (lazy sync)
+      await _encryptionService.syncFMKToDrive(_googleSignIn, defaultFamilyId, localFMK);
     }
   }
 

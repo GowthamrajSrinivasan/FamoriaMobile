@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_app_check/firebase_app_check.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:provider/provider.dart';
 import 'firebase_options.dart';
 import 'services/auth_service.dart';
@@ -11,24 +12,35 @@ import 'providers/theme_provider.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  WidgetsFlutterBinding.ensureInitialized();
+  
+  // Initialize Firebase
   try {
     if (Firebase.apps.isEmpty) {
       await Firebase.initializeApp(
         options: DefaultFirebaseOptions.currentPlatform,
       );
+      debugPrint('✅ Firebase initialized successfully (fresh start).');
       
       // Initialize App Check
       await FirebaseAppCheck.instance.activate(
         androidProvider: AndroidProvider.debug,
         appleProvider: AppleProvider.debug,
       );
+      
+      // Configure Firestore Settings
+      FirebaseFirestore.instance.settings = const Settings(
+        persistenceEnabled: true,
+        cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED,
+      );
+      debugPrint('✅ Firestore persistence enabled');
+      
+    } else {
+      debugPrint('ℹ️ Firebase already initialized (${Firebase.apps.length} apps). Skipping init.');
     }
   } catch (e) {
-    if (e is FirebaseException && e.code == 'duplicate-app') {
-      debugPrint('Firebase already initialized: $e');
-    } else {
-      rethrow;
-    }
+    debugPrint('❌ Firebase initialization error: $e');
+    // If it's a duplicate app error, we can technically proceed, but it's good to know.
   }
   runApp(
     MultiProvider(

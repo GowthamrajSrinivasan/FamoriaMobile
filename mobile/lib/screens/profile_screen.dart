@@ -6,6 +6,7 @@ import '../services/album_service.dart';
 import 'manage_groups_screen.dart';
 import 'manage_members_screen.dart';
 import 'settings_screen.dart';
+import 'family_selection_screen.dart';
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
@@ -142,6 +143,15 @@ class ProfileScreen extends StatelessWidget {
                       onTap: () => Navigator.push(
                         context,
                         MaterialPageRoute(builder: (context) => const SettingsScreen()),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    _buildActionItem(
+                      context,
+                      'Switch Family',
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (context) => const FamilySelectionScreen()),
                       ),
                     ),
                     const SizedBox(height: 16),

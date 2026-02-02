@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:share_plus/share_plus.dart';
+import '../services/invitation_service.dart';
 import '../models/user_profile.dart';
 import '../services/user_service.dart';
 
@@ -13,10 +15,43 @@ class ManageMembersScreen extends StatefulWidget {
 class _ManageMembersScreenState extends State<ManageMembersScreen> {
   final UserService _userService = UserService();
   final String _currentUserId = FirebaseAuth.instance.currentUser?.uid ?? '';
+  UserProfile? _currentUserProfile;
+  bool _isLoadingProfile = true;
 
-  void _inviteMember() {
+  @override
+  void initState() {
+    super.initState();
+    _fetchCurrentUserProfile();
+  }
+
+  Future<void> _fetchCurrentUserProfile() async {
+    try {
+      if (_currentUserId.isNotEmpty) {
+        final profile = await _userService.getUserProfile(_currentUserId);
+        if (mounted) {
+          setState(() {
+            _currentUserProfile = profile;
+            _isLoadingProfile = false;
+          });
+        }
+      } else {
+        if (mounted) setState(() => _isLoadingProfile = false);
+      }
+    } catch (e) {
+      debugPrint('Error fetching user profile: $e');
+      if (mounted) {
+        setState(() => _isLoadingProfile = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to load profile: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _inviteMember() async {
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(30)),
       ),
@@ -36,31 +71,25 @@ class _ManageMembersScreenState extends State<ManageMembersScreen> {
               ),
               const SizedBox(height: 12),
               Text(
-                'Share an invite link via your favorite app to bring your family together.',
+                'Generate a secure link to invite members to this family.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: Colors.grey.shade600, fontSize: 16),
               ),
               const SizedBox(height: 32),
-              Row(
-                children: [
-                  Expanded(
-                    child: _buildInviteOption(
-                      icon: Icons.mail_outline,
-                      label: 'Email',
-                      color: Colors.blue,
-                      onTap: () => Navigator.pop(context),
-                    ),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: () async {
+                    Navigator.pop(context); // Close sheet
+                    await _shareInvitation();
+                  },
+                  icon: const Icon(Icons.share),
+                  label: const Text('Share Invite Link'),
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                   ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: _buildInviteOption(
-                      icon: Icons.chat_bubble_outline,
-                      label: 'WhatsApp',
-                      color: Colors.green,
-                      onTap: () => Navigator.pop(context),
-                    ),
-                  ),
-                ],
+                ),
               ),
               const SizedBox(height: 20),
             ],
@@ -68,6 +97,49 @@ class _ManageMembersScreenState extends State<ManageMembersScreen> {
         );
       },
     );
+  }
+
+  Future<void> _shareInvitation() async {
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+      if (user == null) return;
+
+      // Show loading
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Generating invitation link...')),
+        );
+      }
+
+      // Get current family ID
+      // Logic: Prefer currentFamilyId from helper/provider if available.
+      // Default to 'primary_family' or fetch from profile.
+      String familyId = 'primary_family';
+      final profile = await _userService.getUserProfile(user.uid);
+      
+      if (profile != null) {
+        // Use the first family or familyGroupId
+        if (profile.familyGroupId != null && profile.familyGroupId!.isNotEmpty) {
+           familyId = profile.familyGroupId!;
+        } else if (profile.familyIds.isNotEmpty) {
+           familyId = profile.familyIds.first;
+        }
+      }
+
+      final link = await InvitationService().generateShareLink(
+        familyId: familyId,
+        domain: 'famoria-app.web.app', 
+      );
+
+      await Share.share('Join my family on Famoria: $link');
+      
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to create invitation: $e'), backgroundColor: Colors.red),
+        );
+      }
+    }
   }
 
   Widget _buildInviteOption({
@@ -117,42 +189,53 @@ class _ManageMembersScreenState extends State<ManageMembersScreen> {
           onPressed: () => Navigator.pop(context),
         ),
       ),
-      body: StreamBuilder<List<UserProfile>>(
-        stream: _userService.getUsersStream(),
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
+      body: Builder(
+        builder: (context) {
+          if (_isLoadingProfile) {
             return const Center(child: CircularProgressIndicator());
           }
-          final members = snapshot.data ?? [];
+          if (_currentUserProfile == null) {
+            return const Center(child: Text('User Profile Not Found'));
+          }
 
-          return SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              children: [
-                if (members.isEmpty)
-                  _buildEmptyState()
-                else
-                  ...members.map((member) => _buildMemberCard(member)),
-                
-                const SizedBox(height: 32),
-                
-                ElevatedButton.icon(
-                  onPressed: _inviteMember,
-                  icon: const Icon(Icons.person_add_alt_1),
-                  label: const Text('Invite Family Member', style: TextStyle(fontWeight: FontWeight.bold)),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF2891BF),
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 16),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                    elevation: 0,
-                    minimumSize: const Size(double.infinity, 56),
-                  ),
+          return StreamBuilder<List<UserProfile>>(
+            stream: _userService.getUsersInFamiliesStream(_currentUserProfile!.familyIds),
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              final members = snapshot.data ?? [];
+
+              return SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  children: [
+                    if (members.isEmpty)
+                      _buildEmptyState()
+                    else
+                      ...members.map((member) => _buildMemberCard(member)),
+                    
+                    const SizedBox(height: 32),
+                    
+                    ElevatedButton.icon(
+                      onPressed: _inviteMember,
+                      icon: const Icon(Icons.person_add_alt_1),
+                      label: const Text('Invite Family Member', style: TextStyle(fontWeight: FontWeight.bold)),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF2891BF),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 16),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                        elevation: 0,
+                        minimumSize: const Size(double.infinity, 56),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              );
+            },
           );
-        }
+        },
       ),
     );
   }

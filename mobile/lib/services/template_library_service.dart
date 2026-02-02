@@ -70,31 +70,19 @@ class TemplateLibraryService {
     return [
       TemplateAsset(
         id: 'date_style_001',
-        name: 'Classic Grid',
-        assetPath: 'assets/templates/date_styles/style_001.png',
+        name: 'Famoria Calendar',
+        // Using the actual available asset
+        assetPath: 'assets/templates/date_styles/Calender-famoria.png',
         category: TemplateCategory.dateStyles,
-        description: 'Traditional calendar grid with clean typography',
+        description: 'Standard Famoria Calendar Layout',
       ),
       TemplateAsset(
         id: 'date_style_002',
         name: 'Modern Minimal',
-        assetPath: 'assets/templates/date_styles/style_002.png',
+        // Fallback to same asset for now to avoid broken images
+        assetPath: 'assets/templates/date_styles/Calender-famoria.png', 
         category: TemplateCategory.dateStyles,
         description: 'Sleek minimalist date display',
-      ),
-      TemplateAsset(
-        id: 'date_style_003',
-        name: 'Handwritten',
-        assetPath: 'assets/templates/date_styles/style_003.png',
-        category: TemplateCategory.dateStyles,
-        description: 'Casual handwritten font style',
-      ),
-      TemplateAsset(
-        id: 'date_style_004',
-        name: 'Bold Numbers',
-        assetPath: 'assets/templates/date_styles/style_004.png',
-        category: TemplateCategory.dateStyles,
-        description: 'Large, bold date numbers',
       ),
     ];
   }

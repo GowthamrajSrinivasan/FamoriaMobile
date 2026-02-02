@@ -14,19 +14,27 @@ class GroupService {
 
     return _firestore
         .collection('groups')
-        .where('members', arrayContains: user.uid)
-        .orderBy('updatedAt', descending: true)
+        .where('createdBy', isEqualTo: user.uid)
         .snapshots()
         .map((snapshot) {
       return snapshot.docs.map((doc) => Group.fromMap(doc.id, doc.data())).toList();
     });
   }
 
-  Future<void> createGroup(Group group) async {
-    await _firestore.collection('groups').doc(group.id).set(group.toMap());
-  }
+  Future<void> createGroup(String name, List<String> memberIds) async {
+    final user = _auth.currentUser;
+    if (user == null) return;
 
-  Future<void> deleteGroup(String groupId) async {
-    await _firestore.collection('groups').doc(groupId).delete();
+    final newGroupRef = _firestore.collection('groups').doc();
+    
+    final group = Group(
+      id: newGroupRef.id,
+      name: name,
+      members: memberIds,
+      createdBy: user.uid,
+      createdAt: DateTime.now().millisecondsSinceEpoch,
+    );
+
+    await newGroupRef.set(group.toMap());
   }
 }
