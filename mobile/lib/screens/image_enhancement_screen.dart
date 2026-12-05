@@ -1,9 +1,12 @@
 import 'dart:io';
 import 'dart:async';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
-// import 'package:flutter_super_resolution/flutter_super_resolution.dart';
-// import 'package:path_provider/path_provider.dart';
+import '../utils/upscaler_export.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:gal/gal.dart';
 
 class ImageEnhancementScreen extends StatefulWidget {
   const ImageEnhancementScreen({super.key});
@@ -17,13 +20,15 @@ class _ImageEnhancementScreenState extends State<ImageEnhancementScreen> {
   File? _originalImage;
   File? _enhancedImage;
   bool _isProcessing = false;
+  bool _isModelInitialized = false;
   double _progress = 0.0;
+  String _progressMessage = 'Magic at work...';
   String? _errorMessage;
-  // final FlutterUpscaler _upscaler = FlutterUpscaler();
+  final FlutterUpscaler _upscaler = FlutterUpscaler();
 
   @override
   void dispose() {
-    // _upscaler.dispose();
+    _upscaler.dispose();
     super.dispose();
   }
 
@@ -40,6 +45,12 @@ class _ImageEnhancementScreenState extends State<ImageEnhancementScreen> {
   }
 
 
+  Future<ui.Image> _bytesToImage(Uint8List bytes) async {
+    final ui.Codec codec = await ui.instantiateImageCodec(bytes);
+    final ui.FrameInfo frameInfo = await codec.getNextFrame();
+    return frameInfo.image;
+  }
+
   Future<void> _enhanceImage() async {
     if (_originalImage == null || _isProcessing) return;
 
@@ -47,58 +58,100 @@ class _ImageEnhancementScreenState extends State<ImageEnhancementScreen> {
       _isProcessing = true;
       _errorMessage = null;
       _progress = 0.0;
+      _progressMessage = 'Initializing AI model...';
     });
 
+    ui.Image? inputImage;
+    ui.Image? resultImage;
+
     try {
-/*
-      // Step 1: Initialize model
-      await _upscaler.initializeModel(
-        'assets/models/super_resolution.onnx',
-      );
+      // Step 1: Initialize model once
+      if (!_isModelInitialized) {
+        await _upscaler.initializeModel('assets/models/super_resolution.onnx');
+        _isModelInitialized = true;
+      }
 
       // Step 2: Convert File to ui.Image
       final Uint8List inputBytes = await _originalImage!.readAsBytes();
-      final ui.Image inputImage = await _bytesToImage(inputBytes);
-      
-      // Step 3: Super Resolution processing
-      final ui.Image? resultImage = await _upscaler.upscaleImage(
+      inputImage = await _bytesToImage(inputBytes);
+
+      // Step 3: Super Resolution processing (3x for super_resolution.onnx)
+      resultImage = await _upscaler.upscaleImage(
         inputImage,
-        3, // The super-resolution-10 model is 3x, positional argument
+        3,
         onProgress: (double p, String message) {
+          if (!mounted) return;
           setState(() {
-            _progress = p / 100;
+            _progress = p.clamp(0.0, 1.0);
+            if (message.isNotEmpty) {
+              _progressMessage = message;
+            }
           });
         },
       );
 
       if (resultImage != null) {
         // Step 4: Convert ui.Image back to File
-        final ByteData? byteData = await resultImage.toByteData(format: ui.ImageByteFormat.png);
-        if (byteData == null) throw Exception('Failed to convert image to bytes');
-        
+        final ByteData? byteData =
+            await resultImage.toByteData(format: ui.ImageByteFormat.png);
+        if (byteData == null) {
+          throw Exception('Failed to convert enhanced image to bytes');
+        }
+
         final Uint8List resultBytes = byteData.buffer.asUint8List();
         final tempDir = await getTemporaryDirectory();
-        final outputPath = '${tempDir.path}/enhanced_${DateTime.now().millisecondsSinceEpoch}.png';
+        final outputPath =
+            '${tempDir.path}/enhanced_${DateTime.now().millisecondsSinceEpoch}.png';
         final File outputFile = File(outputPath);
         await outputFile.writeAsBytes(resultBytes);
 
+        if (!mounted) return;
         setState(() {
           _enhancedImage = outputFile;
         });
       } else {
         throw Exception('Upscaling failed to produce output');
       }
-*/
-      setState(() { _errorMessage = "AI Features temporarily disabled for troubleshooting."; });
-
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _errorMessage = 'Error enhancing image: $e';
       });
     } finally {
-      setState(() {
-        _isProcessing = false;
-      });
+      inputImage?.dispose();
+      resultImage?.dispose();
+      if (mounted) {
+        setState(() {
+          _isProcessing = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _saveToGallery() async {
+    if (_enhancedImage == null) return;
+    try {
+      final hasAccess = await Gal.hasAccess();
+      if (!hasAccess) {
+        final granted = await Gal.requestAccess();
+        if (!granted) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Gallery permission is required to save photos.')),
+          );
+          return;
+        }
+      }
+      await Gal.putImage(_enhancedImage!.path);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Enhanced photo saved to gallery!')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to save photo: $e')),
+      );
     }
   }
 
@@ -219,7 +272,7 @@ class _ImageEnhancementScreenState extends State<ImageEnhancementScreen> {
         ),
         const SizedBox(height: 8),
         Text(
-          'Magic at work... ${(_progress * 100).toInt()}%',
+          '$_progressMessage ${(_progress * 100).toInt()}%',
           style: const TextStyle(fontWeight: FontWeight.w600, color: Color(0xFF2891BF)),
         ),
       ],
@@ -246,42 +299,64 @@ class _ImageEnhancementScreenState extends State<ImageEnhancementScreen> {
   }
 
   Widget _buildActionButtons() {
-    return Row(
+    return Column(
       children: [
-        Expanded(
-          child: OutlinedButton(
-            onPressed: _isProcessing ? null : _pickImage,
-            style: OutlinedButton.styleFrom(
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              side: const BorderSide(color: Color(0xFFE5E7EB)),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton(
+                onPressed: _isProcessing ? null : _pickImage,
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  side: const BorderSide(color: Color(0xFFE5E7EB)),
+                ),
+                child: Text(
+                  'Pick Another', 
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurface, 
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
             ),
-            child: Text(
-              'Pick Another', 
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.onSurface, 
-                fontWeight: FontWeight.w600,
+            const SizedBox(width: 16),
+            Expanded(
+              flex: 2,
+              child: ElevatedButton(
+                onPressed: _isProcessing ? null : _enhanceImage,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF2891BF),
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  elevation: 0,
+                ),
+                child: _isProcessing
+                    ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                    : Text(_enhancedImage != null ? 'Enhance Again' : 'Enhance Photo', style: const TextStyle(fontWeight: FontWeight.bold)),
+              ),
+            ),
+          ],
+        ),
+        if (_enhancedImage != null && !_isProcessing) ...[
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: _saveToGallery,
+              icon: const Icon(Icons.save_alt),
+              label: const Text('Save to Gallery', style: TextStyle(fontWeight: FontWeight.bold)),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF10B981),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                elevation: 0,
               ),
             ),
           ),
-        ),
-        const SizedBox(width: 16),
-        Expanded(
-          flex: 2,
-          child: ElevatedButton(
-            onPressed: _isProcessing ? null : _enhanceImage,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF2891BF),
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              elevation: 0,
-            ),
-            child: _isProcessing
-                ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                : Text(_enhancedImage != null ? 'Enhance Again' : 'Enhance Photo', style: const TextStyle(fontWeight: FontWeight.bold)),
-          ),
-        ),
+        ],
       ],
     );
   }

@@ -25,7 +25,7 @@ class AlbumService {
         ? _firestore.collection('albums').doc().id 
         : album.id;
         
-    final fmk = await _encryptionService.getFMK();
+    final fmk = await _encryptionService.getFMK(album.familyGroupId);
     
     // Default to unencrypted if no FMK (or handle error appropriately)
     if (fmk == null) {
@@ -55,7 +55,7 @@ class AlbumService {
   }
 
   Future<void> updateAlbum(Album album) async {
-    final fmk = await _encryptionService.getFMK();
+    final fmk = await _encryptionService.getFMK(album.familyGroupId);
     if (fmk != null) {
        final albumKey = await _encryptionService.deriveItemKey(fmk, album.id);
        final metadata = {
@@ -77,9 +77,13 @@ class AlbumService {
     }
   }
 
-  Future<Album> _decryptAlbum(DocumentSnapshot doc, Uint8List? fmk) async {
+  Future<Album> _decryptAlbum(DocumentSnapshot doc, Uint8List? fallbackFmk) async {
     final data = doc.data() as Map<String, dynamic>? ?? {};
-    
+    final String? albumFamilyId = data['familyGroupId'] as String?;
+    final Uint8List? fmk = albumFamilyId != null
+        ? (await _encryptionService.getFMK(albumFamilyId)) ?? fallbackFmk
+        : fallbackFmk;
+
     if (fmk == null || data['isEncrypted'] != true) {
       return Album.fromMap(doc.id, data);
     }

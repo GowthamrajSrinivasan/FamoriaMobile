@@ -1,6 +1,20 @@
 {
     "indexes": [
         {
+            "collectionGroup": "families",
+            "queryScope": "COLLECTION",
+            "fields": [
+                {
+                    "fieldPath": "memberIds",
+                    "arrayConfig": "CONTAINS"
+                },
+                {
+                    "fieldPath": "updatedAt",
+                    "order": "DESCENDING"
+                }
+            ]
+        },
+        {
             "collectionGroup": "photos",
             "queryScope": "COLLECTION",
             "fields": [

@@ -24,7 +24,7 @@ class MemoryService {
       throw Exception('User must be logged in to create a memory');
     }
 
-    final fmk = await _encryptionService.getFMK();
+    final fmk = await _encryptionService.getFMK(memory.familyGroupId);
     if (fmk == null) throw Exception('Encryption key missing');
 
     // Encrypt metadata
@@ -53,19 +53,24 @@ class MemoryService {
     data.addAll(encryptedData);
     data['isEncrypted'] = true; 
 
-    await _firestore.collection('posts').doc(memory.id).set(data);
-    
-    // Also update the album's photoCount and updatedAt
-    await _firestore.collection('albums').doc(memory.albumId).update({
+    final batch = _firestore.batch();
+    batch.set(_firestore.collection('posts').doc(memory.id), data);
+    batch.update(_firestore.collection('albums').doc(memory.albumId), {
       'photoCount': FieldValue.increment(memory.photoUrls.length),
       'updatedAt': DateTime.now().millisecondsSinceEpoch,
     });
+    await batch.commit();
   }
 
-  Future<Memory> _decryptMemory(DocumentSnapshot doc, Uint8List? fmk) async {
+  Future<Memory> _decryptMemory(DocumentSnapshot doc, Uint8List? fallbackFmk) async {
     final data = doc.data() as Map<String, dynamic>? ?? {};
     data['isPost'] = true;
-    
+
+    final String? memoryFamilyId = data['familyGroupId'] as String?;
+    final Uint8List? fmk = memoryFamilyId != null
+        ? (await _encryptionService.getFMK(memoryFamilyId)) ?? fallbackFmk
+        : fallbackFmk;
+
     // If not encrypted or no key, return as is (legacy support)
     if (data['isEncrypted'] != true || fmk == null) {
       return Memory.fromMap(doc.id, data);
@@ -116,7 +121,7 @@ class MemoryService {
     }
   }
 
-  Stream<List<Memory>> getMemoriesStream({String? albumId}) {
+  Stream<List<Memory>> getMemoriesStream({String? albumId, String? familyId}) {
     final user = _auth.currentUser;
     if (user == null) {
       return Stream.value([]);
@@ -127,6 +132,10 @@ class MemoryService {
       query = _firestore.collection('posts')
           .where('albumId', isEqualTo: albumId)
           .orderBy('createdAt', descending: true);
+    } else if (familyId != null && familyId.isNotEmpty) {
+      query = _firestore.collection('posts')
+          .where('familyGroupId', isEqualTo: familyId)
+          .orderBy('createdAt', descending: true);
     } else {
       query = _firestore.collection('posts')
           .where('authorId', isEqualTo: user.uid)
@@ -135,7 +144,7 @@ class MemoryService {
 
     // Use asyncMap to handle decryption
     return query.snapshots().asyncMap((snapshot) async {
-      final fmk = await _encryptionService.getFMK();
+      final fmk = await _encryptionService.getFMK(familyId);
       
       // Process all docs in parallel
       final futures = snapshot.docs.map((doc) => _decryptMemory(doc, fmk));
@@ -174,9 +183,10 @@ class MemoryService {
   Future<List<String>> uploadPhotos(
     String albumId,
     List<File> photos, {
+    String? familyId,
     Function(double)? onBatchProgress,
   }) async {
-    final fmk = await _encryptionService.getFMK();
+    final fmk = await _encryptionService.getFMK(familyId);
     if (fmk == null) throw Exception('Encryption key missing');
 
     final List<String> urls = [];

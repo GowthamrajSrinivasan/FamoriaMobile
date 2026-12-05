@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import '../models/memory.dart';
+import '../models/user_profile.dart';
 import '../services/memory_service.dart';
 import '../widgets/memory_post_card.dart';
 import '../widgets/timeline_view.dart';
@@ -30,19 +33,9 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // App Bar / Logo
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 15, 20, 10),
-              child: Image.asset(
-                'assets/icon/app_icon.png',
-                height: 32,
-                fit: BoxFit.contain,
-              ),
-            ),
-            
             // Search Bar
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 5),
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 5),
               child: Container(
                 height: 50,
                 padding: const EdgeInsets.symmetric(horizontal: 15),
@@ -95,13 +88,28 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
             
-            const SizedBox(height: 30),
+            const SizedBox(height: 16),
             
             // Timeline View
              Expanded(
-              child: StreamBuilder<List<Memory>>(
-                stream: _memoryService.getMemoriesStream(),
-                builder: (context, snapshot) {
+              child: StreamBuilder<DocumentSnapshot>(
+                stream: FirebaseAuth.instance.currentUser != null
+                    ? FirebaseFirestore.instance
+                        .collection('users')
+                        .doc(FirebaseAuth.instance.currentUser!.uid)
+                        .snapshots()
+                    : const Stream.empty(),
+                builder: (context, userSnapshot) {
+                  String? activeFamilyId;
+                  if (userSnapshot.hasData && userSnapshot.data!.exists && userSnapshot.data!.data() != null) {
+                    activeFamilyId = UserProfile.fromMap(
+                      userSnapshot.data!.data() as Map<String, dynamic>,
+                    ).activeFamilyId;
+                  }
+
+                  return StreamBuilder<List<Memory>>(
+                    stream: _memoryService.getMemoriesStream(familyId: activeFamilyId),
+                    builder: (context, snapshot) {
                   if (snapshot.connectionState == ConnectionState.waiting) {
                     return Center(
                       child: CircularProgressIndicator(color: Theme.of(context).primaryColor),
@@ -147,6 +155,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   }
 
                   return TimelineView(memories: memories);
+                    },
+                  );
                 },
               ),
             ),

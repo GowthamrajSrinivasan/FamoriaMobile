@@ -3,7 +3,10 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 class Invitation {
   final String id; // Token
   final String invitedBy;
+  final String inviterName;
   final String familyId;
+  final String familyName;
+  final String? groupId;
   final String email; // 'whatsapp-share' for generic links
   final String status; // 'pending' | 'accepted' | 'expired'
   final DateTime createdAt;
@@ -14,7 +17,10 @@ class Invitation {
   Invitation({
     required this.id,
     required this.invitedBy,
+    this.inviterName = '',
     required this.familyId,
+    this.familyName = '',
+    this.groupId,
     required this.email,
     required this.status,
     required this.createdAt,
@@ -26,7 +32,10 @@ class Invitation {
   Map<String, dynamic> toMap() {
     return {
       'invitedBy': invitedBy,
+      'inviterName': inviterName,
       'familyId': familyId,
+      'familyName': familyName,
+      if (groupId != null && groupId!.isNotEmpty) 'groupId': groupId,
       'email': email,
       'status': status,
       'createdAt': Timestamp.fromDate(createdAt),
@@ -40,7 +49,10 @@ class Invitation {
     return Invitation(
       id: id,
       invitedBy: map['invitedBy'] ?? '',
+      inviterName: map['inviterName'] ?? '',
       familyId: map['familyId'] ?? '',
+      familyName: map['familyName'] ?? '',
+      groupId: map['groupId'],
       email: map['email'] ?? '',
       status: map['status'] ?? 'pending',
       createdAt: (map['createdAt'] as Timestamp).toDate(),

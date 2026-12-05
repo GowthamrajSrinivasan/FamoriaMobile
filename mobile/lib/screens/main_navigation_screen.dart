@@ -36,7 +36,6 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
 
   @override
   void dispose() {
-    DeepLinkManager().dispose();
     super.dispose();
   }
 

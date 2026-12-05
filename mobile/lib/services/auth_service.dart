@@ -25,7 +25,22 @@ class AuthService extends ChangeNotifier {
   // Sign in with Google
   Future<UserCredential> signInWithGoogle() async {
     try {
-      // Trigger the authentication flow
+      if (kIsWeb) {
+        final provider = GoogleAuthProvider();
+        provider.addScope('email');
+        provider.addScope('profile');
+        final userCredential = await _auth.signInWithPopup(provider);
+        if (userCredential.user != null) {
+          await _updateUserDocument(
+            userCredential.user!,
+            userCredential.user!.displayName,
+          );
+        }
+        notifyListeners();
+        return userCredential;
+      }
+
+      // Trigger the authentication flow (mobile)
       final GoogleSignInAccount? googleUser = await _googleSignIn.signIn();
       if (googleUser == null) throw Exception('Google Sign-In cancelled');
 

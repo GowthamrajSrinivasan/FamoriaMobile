@@ -1,10 +1,15 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../models/family.dart';
+import 'encryption_service.dart';
 
 class FamilyService {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   final FirebaseAuth _auth = FirebaseAuth.instance;
+
+  /// Deduplicates concurrent [ensureDefaultFamily] calls per user so rapid
+  /// double-taps or parallel callers never create duplicate default families.
+  static final Map<String, Future<String>> _inFlightDefaultFamily = {};
 
   Stream<List<Family>> getFamiliesStream() {
     final user = _auth.currentUser;
@@ -68,5 +73,121 @@ class FamilyService {
 
   Future<void> deleteFamily(String familyId) async {
     await _firestore.collection('families').doc(familyId).delete();
+  }
+
+  Future<void> renameFamily(String familyId, String newName) async {
+    final trimmed = newName.trim();
+    if (trimmed.isEmpty) return;
+    await _firestore.collection('families').doc(familyId).update({
+      'name': trimmed,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// Returns `true` if [uid] has already created a family (`createdBy == uid`).
+  Future<bool> hasOwnedFamily(String uid) async {
+    final owned = await _firestore
+        .collection('families')
+        .where('createdBy', isEqualTo: uid)
+        .limit(1)
+        .get();
+    return owned.docs.isNotEmpty;
+  }
+
+  /// Ensures the signed-in user has an active family with an FMK, creating a
+  /// default family automatically only if they don't own or belong to any yet.
+  Future<String> ensureDefaultFamily() {
+    final user = _auth.currentUser;
+    if (user == null) {
+      return Future.error(Exception('User must be logged in'));
+    }
+
+    final existingFuture = _inFlightDefaultFamily[user.uid];
+    if (existingFuture != null) {
+      return existingFuture;
+    }
+
+    final future = _ensureDefaultFamilyInternal(user).whenComplete(() {
+      _inFlightDefaultFamily.remove(user.uid);
+    });
+    _inFlightDefaultFamily[user.uid] = future;
+    return future;
+  }
+
+  Future<String> _ensureDefaultFamilyInternal(User user) async {
+    final userRef = _firestore.collection('users').doc(user.uid);
+    final userDoc = await userRef.get();
+    final userData = userDoc.data() ?? {};
+
+    final currentFamilyId = userData['currentFamilyId'] as String?;
+    final encryptionService = EncryptionService();
+
+    if (currentFamilyId != null && currentFamilyId.isNotEmpty) {
+      if (!await encryptionService.hasFMK(currentFamilyId)) {
+        final legacyKey = await encryptionService.getFMK('primary_family');
+        final key = legacyKey ?? await encryptionService.generateFMK();
+        await encryptionService.saveFMK(currentFamilyId, key);
+      }
+      return currentFamilyId;
+    }
+
+    // Prefer a family the user already created, then any family they belong to.
+    final ownedFamilies = await _firestore
+        .collection('families')
+        .where('createdBy', isEqualTo: user.uid)
+        .limit(1)
+        .get();
+
+    final existingDoc = ownedFamilies.docs.isNotEmpty
+        ? ownedFamilies.docs.first
+        : (await _firestore
+                .collection('families')
+                .where('memberIds', arrayContains: user.uid)
+                .limit(1)
+                .get())
+            .docs
+            .firstOrNull;
+
+    if (existingDoc != null) {
+      final existingId = existingDoc.id;
+      await userRef.set({
+        'families': FieldValue.arrayUnion([existingId]),
+        'currentFamilyId': existingId,
+      }, SetOptions(merge: true));
+      if (!await encryptionService.hasFMK(existingId)) {
+        final legacyKey = await encryptionService.getFMK('primary_family');
+        final key = legacyKey ?? await encryptionService.generateFMK();
+        await encryptionService.saveFMK(existingId, key);
+      }
+      return existingId;
+    }
+
+    final familyRef = _firestore.collection('families').doc();
+    final newFamilyId = familyRef.id;
+    final displayName = (userData['name'] as String?)?.trim();
+    final familyName = (displayName != null && displayName.isNotEmpty)
+        ? "$displayName's Family"
+        : 'My Family';
+
+    final family = Family(
+      id: newFamilyId,
+      name: familyName,
+      createdBy: user.uid,
+      members: {user.uid: 'admin'},
+      description: 'Family Group',
+      icon: '🏠',
+    );
+    await createFamily(family);
+
+    final legacyKey = await encryptionService.getFMK('primary_family');
+    final fmk = legacyKey ?? await encryptionService.generateFMK();
+    await encryptionService.saveFMK(newFamilyId, fmk);
+
+    await userRef.set({
+      'families': FieldValue.arrayUnion([newFamilyId]),
+      'currentFamilyId': newFamilyId,
+    }, SetOptions(merge: true));
+
+    return newFamilyId;
   }
 }

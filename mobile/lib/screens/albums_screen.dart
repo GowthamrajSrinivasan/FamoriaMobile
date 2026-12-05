@@ -68,19 +68,9 @@ class _AlbumsScreenState extends State<AlbumsScreen> with TickerProviderStateMix
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Header
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 15, 20, 10),
-                  child: Image.asset(
-                    'assets/icon/app_icon.png',
-                    height: 32,
-                    fit: BoxFit.contain,
-                  ),
-                ),
-
                 // Search Bar
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 5),
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 5),
                   child: Container(
                     height: 50,
                     padding: const EdgeInsets.symmetric(horizontal: 15),

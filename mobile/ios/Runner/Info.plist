@@ -47,6 +47,8 @@
 	<true/>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>We need access to your photo library to let you upload and share memories.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>We need access to save enhanced photos and templates to your photo library.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>We need access to your camera to let you capture memories directly.</string>
 	<key>NSMicrophoneUsageDescription</key>

@@ -23,7 +23,7 @@
     }
   ],
   "hosting": {
-    "public": "dist",
+    "public": "build/web",
     "ignore": [
       "firebase.json",
       "**/.*",

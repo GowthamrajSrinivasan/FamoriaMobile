@@ -3,10 +3,13 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart';
 import '../providers/upload_provider.dart';
 import '../models/album.dart';
 import '../models/user_profile.dart';
 import '../models/group.dart';
+import '../services/family_service.dart';
+import '../services/invitation_service.dart';
 import '../services/user_service.dart';
 import '../services/group_service.dart';
 
@@ -28,6 +31,8 @@ class _CreateAlbumModalState extends State<CreateAlbumModal> {
   bool _isGroupsSelected = true;
   String _selectedCategory = 'General';
   Set<String> _selectedIds = {};
+  final Set<String> _selectedGroupIds = {};
+  final Map<String, Group> _groupsById = {};
   UserProfile? _currentUserProfile;
   bool _isLoadingProfile = true;
 
@@ -85,7 +90,15 @@ class _CreateAlbumModalState extends State<CreateAlbumModal> {
       final user = FirebaseAuth.instance.currentUser;
       if (user == null) throw Exception('Not authenticated');
 
-      final members = _selectedIds.isEmpty ? [user.uid] : [user.uid, ..._selectedIds];
+      final Set<String> memberSet = {user.uid, ..._selectedIds};
+      for (final groupId in _selectedGroupIds) {
+        final group = _groupsById[groupId];
+        if (group != null) {
+          memberSet.addAll(group.members);
+        }
+      }
+      final members = memberSet.toList();
+      final familyGroupId = widget.album?.familyGroupId ?? _currentUserProfile?.activeFamilyId;
 
       if (widget.album != null) {
         // Update existing album
@@ -96,13 +109,14 @@ class _CreateAlbumModalState extends State<CreateAlbumModal> {
           description: widget.album!.description,
           createdBy: widget.album!.createdBy,
           userId: widget.album!.userId,
-          members: members.toSet().toList(),
+          members: members,
           createdAt: widget.album!.createdAt,
           updatedAt: DateTime.now().millisecondsSinceEpoch,
           photoCount: widget.album!.photoCount,
           privacy: widget.album!.privacy,
           category: _selectedCategory,
           masterKeyId: widget.album!.masterKeyId,
+          familyGroupId: familyGroupId,
         );
 
         context.read<UploadProvider>().addUpdateAlbumTask(updatedAlbum, _selectedImage);
@@ -118,9 +132,10 @@ class _CreateAlbumModalState extends State<CreateAlbumModal> {
         context.read<UploadProvider>().addCreateAlbumTask(
           name: name,
           coverImage: _selectedImage,
-          members: members.toSet().toList(),
+          members: members,
           userId: user.uid,
           category: _selectedCategory,
+          familyGroupId: familyGroupId,
         );
 
         if (mounted) {
@@ -421,6 +436,9 @@ class _CreateAlbumModalState extends State<CreateAlbumModal> {
             );
           }
           final groups = snapshot.data ?? [];
+          for (final g in groups) {
+            _groupsById[g.id] = g;
+          }
           return SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
@@ -429,12 +447,12 @@ class _CreateAlbumModalState extends State<CreateAlbumModal> {
                 ...groups.map((group) => _buildSelectionItem(
                   id: group.id,
                   name: group.name,
-                  isSelected: _selectedIds.contains(group.id),
+                  isSelected: _selectedGroupIds.contains(group.id),
                   onTap: () => setState(() {
-                    if (_selectedIds.contains(group.id)) {
-                      _selectedIds.remove(group.id);
+                    if (_selectedGroupIds.contains(group.id)) {
+                      _selectedGroupIds.remove(group.id);
                     } else {
-                      _selectedIds.add(group.id);
+                      _selectedGroupIds.add(group.id);
                     }
                   }),
                   icon: Icons.people,
@@ -497,28 +515,50 @@ class _CreateAlbumModalState extends State<CreateAlbumModal> {
     }
   }
 
+  Future<void> _inviteMember() async {
+    try {
+      final familyId = (_currentUserProfile?.activeFamilyId?.isNotEmpty == true)
+          ? _currentUserProfile!.activeFamilyId!
+          : await FamilyService().ensureDefaultFamily();
+      final link = await InvitationService().generateShareLink(
+        familyId: familyId,
+        domain: 'famoria-app.web.app',
+      );
+      await Share.share('Join my family on Famoria: $link');
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to create invitation: $e')),
+        );
+      }
+    }
+  }
+
   Widget _buildInviteButton() {
-     return Column(
-      children: [
-        Container(
-          width: 60,
-          height: 60,
-          decoration: const BoxDecoration(
-            color: Color(0xFFF3F4F6),
-            shape: BoxShape.circle,
+    return GestureDetector(
+      onTap: _inviteMember,
+      child: Column(
+        children: [
+          Container(
+            width: 60,
+            height: 60,
+            decoration: const BoxDecoration(
+              color: Color(0xFFF3F4F6),
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(Icons.person_add_outlined, color: Color(0xFF9CA3AF)),
           ),
-          child: const Icon(Icons.person_add_outlined, color: Color(0xFF9CA3AF)),
-        ),
-        const SizedBox(height: 8),
-        const Text(
-          'Invite',
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w500,
-            color: Color(0xFF9CA3AF),
+          const SizedBox(height: 8),
+          const Text(
+            'Invite',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: Color(0xFF9CA3AF),
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 

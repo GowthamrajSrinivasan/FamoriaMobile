@@ -5,8 +5,9 @@ import '../models/memory.dart';
 import '../services/memory_service.dart';
 import '../widgets/create_album_modal.dart';
 import '../widgets/decrypted_image.dart';
+import '../widgets/comments_sheet.dart';
 import '../services/decryption_manager.dart';
-import 'photo_viewer_screen.dart';
+import '../services/interaction_service.dart';
 
 class AlbumDetailsScreen extends StatefulWidget {
   final Album album;
@@ -20,10 +21,13 @@ class AlbumDetailsScreen extends StatefulWidget {
 class _AlbumDetailsScreenState extends State<AlbumDetailsScreen> {
   final MemoryService _memoryService = MemoryService();
   final DecryptionManager _decryptionManager = DecryptionManager();
+  final InteractionService _interactionService = InteractionService();
   final ScrollController _scrollController = ScrollController();
+  final Map<int, TransformationController> _transformationControllers = {};
   late PageController _pageController;
   int _currentIndex = 0;
   bool _isGridView = false;
+  bool _isZoomed = false;
 
   @override
   void initState() {
@@ -35,7 +39,28 @@ class _AlbumDetailsScreenState extends State<AlbumDetailsScreen> {
   void dispose() {
     _pageController.dispose();
     _scrollController.dispose();
+    for (final controller in _transformationControllers.values) {
+      controller.dispose();
+    }
     super.dispose();
+  }
+
+  TransformationController _getTransformationController(int index) {
+    return _transformationControllers.putIfAbsent(
+      index,
+      () => TransformationController(),
+    );
+  }
+
+  void _onTransformationChanged(int index) {
+    final controller = _transformationControllers[index];
+    if (controller == null) return;
+    final scale = controller.value.getMaxScaleOnAxis();
+    if (scale > 1.0 && !_isZoomed) {
+      setState(() => _isZoomed = true);
+    } else if (scale <= 1.0 && _isZoomed) {
+      setState(() => _isZoomed = false);
+    }
   }
 
   @override
@@ -131,9 +156,11 @@ class _AlbumDetailsScreenState extends State<AlbumDetailsScreen> {
           itemBuilder: (context, index) {
             return GestureDetector(
               onTap: () {
+                _pageController.dispose();
                 setState(() {
                   _isGridView = false;
                   _currentIndex = index;
+                  _isZoomed = false;
                   _pageController = PageController(initialPage: index);
                 });
               },
@@ -155,9 +182,38 @@ class _AlbumDetailsScreenState extends State<AlbumDetailsScreen> {
   }
 
   Widget _buildIndividualView(List<({String url, Memory memory})> entries) {
-    return PhotoViewerScreen(
-      memory: entries[_currentIndex].memory,
-      initialIndex: _currentIndex,
+    return PageView.builder(
+      controller: _pageController,
+      itemCount: entries.length,
+      physics: _isZoomed
+          ? const NeverScrollableScrollPhysics()
+          : const BouncingScrollPhysics(),
+      onPageChanged: (index) {
+        setState(() {
+          _currentIndex = index;
+          _isZoomed = false;
+        });
+      },
+      itemBuilder: (context, index) {
+        final controller = _getTransformationController(index);
+        return InteractiveViewer(
+          transformationController: controller,
+          onInteractionUpdate: (_) => _onTransformationChanged(index),
+          onInteractionEnd: (_) => _onTransformationChanged(index),
+          minScale: 1.0,
+          maxScale: 4.0,
+          child: Center(
+            child: DecryptedImage(
+              imageUrl: entries[index].url,
+              albumId: widget.album.id,
+              fit: BoxFit.contain,
+              placeholder: const Center(
+                child: CircularProgressIndicator(color: Colors.white),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -228,54 +284,109 @@ class _AlbumDetailsScreenState extends State<AlbumDetailsScreen> {
 
   Widget _buildBottomInfo(({String url, Memory memory}) entry) {
     final memory = entry.memory;
+    final currentUserId = FirebaseAuth.instance.currentUser?.uid ?? '';
+
     return Positioned(
       bottom: 0,
       left: 0,
       right: 0,
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(20, 40, 20, 40),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.bottomCenter,
-            end: Alignment.topCenter,
-            colors: [Colors.black.withValues(alpha: 0.9), Colors.transparent],
-          ),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              memory.title,
-              style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold),
+      child: StreamBuilder<Memory>(
+        stream: _memoryService.getMemoryStream(memory.id),
+        initialData: memory,
+        builder: (context, snapshot) {
+          final liveMemory = snapshot.data ?? memory;
+          final isLiked = liveMemory.likes.contains(currentUserId);
+
+          return Container(
+            padding: const EdgeInsets.fromLTRB(20, 40, 20, 40),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.bottomCenter,
+                end: Alignment.topCenter,
+                colors: [Colors.black.withValues(alpha: 0.9), Colors.transparent],
+              ),
             ),
-            const SizedBox(height: 4),
-            Row(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Icons.location_on, color: Colors.white.withValues(alpha: 0.7), size: 14),
-                const SizedBox(width: 4),
                 Text(
-                  '${memory.location} • ${memory.date}',
-                  style: TextStyle(color: Colors.white.withValues(alpha: 0.7), fontSize: 14),
+                  liveMemory.title,
+                  style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    Icon(Icons.location_on, color: Colors.white.withValues(alpha: 0.7), size: 14),
+                    const SizedBox(width: 4),
+                    Text(
+                      '${liveMemory.location} • ${liveMemory.date}',
+                      style: TextStyle(color: Colors.white.withValues(alpha: 0.7), fontSize: 14),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 20),
+                Row(
+                  children: [
+                    GestureDetector(
+                      onTap: () => _toggleLike(liveMemory, isLiked),
+                      child: Row(
+                        children: [
+                          Icon(
+                            isLiked ? Icons.favorite : Icons.favorite_border,
+                            color: isLiked ? const Color(0xFF2891BF) : Colors.white,
+                          ),
+                          const SizedBox(width: 8),
+                          Text('${liveMemory.likes.length}', style: const TextStyle(color: Colors.white)),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 24),
+                    GestureDetector(
+                      onTap: () => _showComments(liveMemory),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.chat_bubble_outline, color: Colors.white),
+                          const SizedBox(width: 8),
+                          Text('${liveMemory.commentsCount}', style: const TextStyle(color: Colors.white)),
+                        ],
+                      ),
+                    ),
+                    const Spacer(),
+                    const Icon(Icons.share_outlined, color: Colors.white),
+                  ],
                 ),
               ],
             ),
-            const SizedBox(height: 20),
-            Row(
-              children: [
-                const Icon(Icons.favorite_border, color: Colors.white),
-                const SizedBox(width: 8),
-                const Text('0', style: TextStyle(color: Colors.white)),
-                const SizedBox(width: 24),
-                const Icon(Icons.chat_bubble_outline, color: Colors.white),
-                const SizedBox(width: 8),
-                const Text('0', style: TextStyle(color: Colors.white)),
-                const Spacer(),
-                const Icon(Icons.share_outlined, color: Colors.white),
-              ],
-            ),
-          ],
-        ),
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _toggleLike(Memory memory, bool isCurrentlyLiked) async {
+    try {
+      await _interactionService.toggleLike(
+        memoryId: memory.id,
+        postOwnerId: memory.authorId,
+        isCurrentlyLiked: isCurrentlyLiked,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to update like: $e')),
+      );
+    }
+  }
+
+  void _showComments(Memory memory) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) => CommentsSheet(
+        memoryId: memory.id,
+        postOwnerId: memory.authorId,
       ),
     );
   }

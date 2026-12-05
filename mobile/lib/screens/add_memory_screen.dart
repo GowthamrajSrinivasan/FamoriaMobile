@@ -137,6 +137,7 @@ class _AddMemoryScreenState extends State<AddMemoryScreen> {
       createdAt: DateTime.now(),
       createdBy: user.uid,
       authorId: user.uid,
+      familyGroupId: _selectedAlbum!.familyGroupId,
     );
 
     // Start background upload

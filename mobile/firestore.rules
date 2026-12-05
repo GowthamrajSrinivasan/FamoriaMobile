@@ -2,270 +2,424 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    // User documents - all authenticated users can read, but can only write their own data
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: users/{userId}
+    //   - families: list<string> (optional)
+    //   - currentFamilyId: string (optional)
+    //
+    // Collection: families/{familyId}
+    //   - members: map<uid, 'admin' | 'member'> (required)
+    //   - memberIds: list<uid> (optional/maintained)
+    //
+    // Collection: invitations/{token}
+    //   - invitedBy: uid (required, immutable)
+    //   - familyId: string (required)
+    //   - status: 'pending' | 'accepted' (required)
+    //   - acceptedBy: uid (set on accept)
+    //   - acceptedAt: timestamp (set on accept)
+    //
+    // Collection: albums/{albumId}
+    //   - createdBy: uid (required on new docs)
+    //   - userId: uid (legacy owner field)
+    //   - members: list<uid> (collaborators)
+    //   - photoCount: number
+    //   - updatedAt: number | timestamp
+    //
+    // Collection: posts/{postId} & posts/{postId}/comments/{commentId}
+    //   - authorId: uid (required, immutable)
+    //   - albumId: string | null
+    //   - familyGroupId: string | null
+    //   - likes: list<uid>
+    //   - commentsCount: number
+    //   - comment.userId: uid (required)
+    //   - comment.text: string (1..4000 chars)
+    //
+    // Collection: photos/{photoId} & photos/{photoId}/comments/{commentId}
+    //   - authorId: uid (required, immutable)
+    //   - albumId: string | null
+    //   - familyGroupId: string | null
+    //   - likes: list<uid>
+    //   - commentsCount: number
+    //   - comment.userId: uid (required)
+    //   - comment.text: string (1..4000 chars)
+    //
+    // Collection: notifications/{notificationId}
+    //   - userId: uid (recipient, required)
+    //   - actorId: uid (sender, required on create)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isFamilyMember(familyId) {
+      return familyId != null &&
+        familyId is string &&
+        exists(/databases/$(database)/documents/families/$(familyId)) &&
+        (
+          request.auth.uid in get(/databases/$(database)/documents/families/$(familyId)).data.get('memberIds', []) ||
+          get(/databases/$(database)/documents/families/$(familyId)).data.get('members', {}).get(request.auth.uid, null) != null
+        );
+    }
+
+    function isAlbumMember(albumId) {
+      return albumId != null &&
+        albumId is string &&
+        exists(/databases/$(database)/documents/albums/$(albumId)) &&
+        (
+          get(/databases/$(database)/documents/albums/$(albumId)).data.get('createdBy', null) == request.auth.uid ||
+          get(/databases/$(database)/documents/albums/$(albumId)).data.get('userId', null) == request.auth.uid ||
+          request.auth.uid in get(/databases/$(database)/documents/albums/$(albumId)).data.get('members', [])
+        );
+    }
+
+    function canAccessPost(postId) {
+      return exists(/databases/$(database)/documents/posts/$(postId)) && (
+        get(/databases/$(database)/documents/posts/$(postId)).data.authorId == request.auth.uid ||
+        isAlbumMember(get(/databases/$(database)/documents/posts/$(postId)).data.get('albumId', null)) ||
+        isFamilyMember(get(/databases/$(database)/documents/posts/$(postId)).data.get('familyGroupId', null))
+      );
+    }
+
+    function canAccessPhoto(photoId) {
+      return exists(/databases/$(database)/documents/photos/$(photoId)) && (
+        get(/databases/$(database)/documents/photos/$(photoId)).data.authorId == request.auth.uid ||
+        isAlbumMember(get(/databases/$(database)/documents/photos/$(photoId)).data.get('albumId', null)) ||
+        isFamilyMember(get(/databases/$(database)/documents/photos/$(photoId)).data.get('familyGroupId', null))
+      );
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // User documents - users can read same-family profiles, and only write their own
     match /users/{userId} {
-      // Users can be read if they belong to the same family
-      // (Simplified: if request.auth.uid == userId OR sharing same familyId)
-      allow read: if request.auth != null && (
+      allow read: if isSignedIn() && (
         request.auth.uid == userId ||
         (
-          resource.data.families != null && 
+          resource.data.families != null &&
           get(/databases/$(database)/documents/users/$(request.auth.uid)).data.families.hasAny(resource.data.families)
         )
       );
-      // Users can only create/update/delete their own profile
-      allow write: if request.auth != null && request.auth.uid == userId;
+      allow write: if isSignedIn() && request.auth.uid == userId;
     }
 
-    // Photos - social feed with proper access control
+    // Photos - scoped to author, album members, or family members
     match /photos/{photoId} {
-      // Anyone authenticated can read photos (for feed)
-      allow read: if request.auth != null;
-
-      // Only authenticated users can create photos
-      allow create: if request.auth != null &&
-                       request.auth.uid == request.resource.data.authorId;
-
-      // Users can update photos for interactions (likes, comment counts, album assignment)
-      // OR if they own the photo
-      allow update: if request.auth != null && (
-        // Owner can update anything
-        request.auth.uid == resource.data.authorId ||
-        // Anyone can update likes array and commentsCount for interactions
-        (request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['likes', 'commentsCount', 'albumId']))
+      allow read: if isSignedIn() && (
+        resource.data.authorId == request.auth.uid ||
+        isAlbumMember(resource.data.get('albumId', null)) ||
+        isFamilyMember(resource.data.get('familyGroupId', null))
       );
 
-      // Owner can delete their own photos
-      // OR album owner can delete photos in their album (for cascade delete)
-      allow delete: if request.auth != null && (
+      allow create: if isSignedIn() &&
+        request.auth.uid == request.resource.data.authorId &&
+        (request.resource.data.get('albumId', null) == null || isAlbumMember(request.resource.data.albumId));
+
+      allow update: if isSignedIn() && (
         request.auth.uid == resource.data.authorId ||
-        (resource.data.albumId != null && 
-         exists(/databases/$(database)/documents/albums/$(resource.data.albumId)) &&
-         get(/databases/$(database)/documents/albums/$(resource.data.albumId)).data.createdBy == request.auth.uid)
+        (
+          (
+            isAlbumMember(resource.data.get('albumId', null)) ||
+            isFamilyMember(resource.data.get('familyGroupId', null))
+          ) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes', 'commentsCount'])
+        )
       );
 
-      // Comments subcollection
+      allow delete: if isSignedIn() && (
+        request.auth.uid == resource.data.authorId ||
+        (
+          resource.data.get('albumId', null) != null &&
+          exists(/databases/$(database)/documents/albums/$(resource.data.albumId)) &&
+          get(/databases/$(database)/documents/albums/$(resource.data.albumId)).data.get('createdBy', null) == request.auth.uid
+        )
+      );
+
       match /comments/{commentId} {
-        // Anyone authenticated can read comments
-        allow read: if request.auth != null;
+        allow read: if isSignedIn() && canAccessPhoto(photoId);
 
-        // Authenticated users can add comments
-        allow create: if request.auth != null;
+        allow create: if isSignedIn() &&
+          canAccessPhoto(photoId) &&
+          request.resource.data.userId == request.auth.uid &&
+          request.resource.data.text is string &&
+          request.resource.data.text.size() > 0 &&
+          request.resource.data.text.size() <= 4000;
 
-        // Comment author can update their own comment text
-        // Anyone can update likes array (for liking comments)
-        allow update: if request.auth != null && (
-          // Author can update text and updatedAt
-          (request.auth.uid == resource.data.userId &&
-           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'updatedAt'])) ||
-          // Anyone can update likes only
+        allow update: if isSignedIn() && canAccessPhoto(photoId) && (
+          (
+            request.auth.uid == resource.data.userId &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'updatedAt']) &&
+            request.resource.data.text is string &&
+            request.resource.data.text.size() > 0 &&
+            request.resource.data.text.size() <= 4000
+          ) ||
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes'])
         );
 
-        // Only comment author can delete their comment
-        allow delete: if request.auth != null &&
-                         request.auth.uid == resource.data.userId;
+        allow delete: if isSignedIn() && (
+          request.auth.uid == resource.data.userId ||
+          (
+            exists(/databases/$(database)/documents/photos/$(photoId)) &&
+            get(/databases/$(database)/documents/photos/$(photoId)).data.authorId == request.auth.uid
+          )
+        );
       }
     }
 
-
-    // Posts - multi-image posts collection
+    // Posts - multi-image memories scoped to author, album members, or family members
     match /posts/{postId} {
-      // Anyone authenticated can read posts (for feed)
-      allow read: if request.auth != null;
-
-      // Only authenticated users can create posts
-      allow create: if request.auth != null &&
-                       request.auth.uid == request.resource.data.authorId;
-
-      // Users can update posts for interactions (likes, comment counts)
-      // OR if they own the post
-      allow update: if request.auth != null && (
-        // Owner can update anything
-        request.auth.uid == resource.data.authorId ||
-        // Anyone can update likes array and commentsCount for interactions
-        (request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['likes', 'commentsCount']))
+      allow read: if isSignedIn() && (
+        resource.data.authorId == request.auth.uid ||
+        isAlbumMember(resource.data.get('albumId', null)) ||
+        isFamilyMember(resource.data.get('familyGroupId', null))
       );
 
-      // Only owner can delete
-      allow delete: if request.auth != null &&
-                       request.auth.uid == resource.data.authorId;
+      allow create: if isSignedIn() &&
+        request.auth.uid == request.resource.data.authorId &&
+        (request.resource.data.get('albumId', null) == null || isAlbumMember(request.resource.data.albumId));
 
-      // Comments subcollection for posts
+      allow update: if isSignedIn() && (
+        request.auth.uid == resource.data.authorId ||
+        (
+          (
+            isAlbumMember(resource.data.get('albumId', null)) ||
+            isFamilyMember(resource.data.get('familyGroupId', null))
+          ) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes', 'commentsCount'])
+        )
+      );
+
+      allow delete: if isSignedIn() && (
+        request.auth.uid == resource.data.authorId ||
+        (
+          resource.data.get('albumId', null) != null &&
+          exists(/databases/$(database)/documents/albums/$(resource.data.albumId)) &&
+          get(/databases/$(database)/documents/albums/$(resource.data.albumId)).data.get('createdBy', null) == request.auth.uid
+        )
+      );
+
       match /comments/{commentId} {
-        // Anyone authenticated can read comments
-        allow read: if request.auth != null;
+        allow read: if isSignedIn() && canAccessPost(postId);
 
-        // Authenticated users can add comments
-        allow create: if request.auth != null;
+        allow create: if isSignedIn() &&
+          canAccessPost(postId) &&
+          request.resource.data.userId == request.auth.uid &&
+          request.resource.data.text is string &&
+          request.resource.data.text.size() > 0 &&
+          request.resource.data.text.size() <= 4000;
 
-        // Comment author can update their own comment text
-        // Anyone can update likes array (for liking comments)
-        allow update: if request.auth != null && (
-          // Author can update text and updatedAt
-          (request.auth.uid == resource.data.userId &&
-           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'updatedAt'])) ||
-          // Anyone can update likes only
+        allow update: if isSignedIn() && canAccessPost(postId) && (
+          (
+            request.auth.uid == resource.data.userId &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'updatedAt']) &&
+            request.resource.data.text is string &&
+            request.resource.data.text.size() > 0 &&
+            request.resource.data.text.size() <= 4000
+          ) ||
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes'])
         );
 
-        // Only comment author can delete their comment
-        allow delete: if request.auth != null &&
-                         request.auth.uid == resource.data.userId;
+        allow delete: if isSignedIn() && (
+          request.auth.uid == resource.data.userId ||
+          (
+            exists(/databases/$(database)/documents/posts/$(postId)) &&
+            get(/databases/$(database)/documents/posts/$(postId)).data.authorId == request.auth.uid
+          )
+        );
       }
     }
 
-    // Albums - users can read/write albums they are members of
+    // Albums - owners and shared members
     match /albums/{albumId} {
-      // READ: Allow if user is owner (createdBy/userId) or in members list
-      allow read: if request.auth != null && (
-        request.auth.uid == resource.data.createdBy || 
-        request.auth.uid == resource.data.userId ||
-        request.auth.uid in resource.data.members
+      allow read: if isSignedIn() && (
+        request.auth.uid == resource.data.get('createdBy', null) ||
+        request.auth.uid == resource.data.get('userId', null) ||
+        request.auth.uid in resource.data.get('members', [])
       );
 
-      // CREATE: Allow creation if authenticated
-      allow create: if request.auth != null;
-
-      // UPDATE/DELETE: Allow if owner (legacy userId or createdBy)
-      allow update, delete: if request.auth != null && (
-        request.auth.uid == resource.data.createdBy ||
-        request.auth.uid == resource.data.userId
+      allow create: if isSignedIn() && (
+        request.resource.data.get('createdBy', null) == request.auth.uid ||
+        request.resource.data.get('userId', null) == request.auth.uid
       );
 
-      // PHOTOS Subcollection
+      allow update: if isSignedIn() && (
+        request.auth.uid == resource.data.get('createdBy', null) ||
+        request.auth.uid == resource.data.get('userId', null) ||
+        (
+          request.auth.uid in resource.data.get('members', []) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['photoCount', 'updatedAt'])
+        )
+      );
+
+      allow delete: if isSignedIn() && (
+        request.auth.uid == resource.data.get('createdBy', null) ||
+        request.auth.uid == resource.data.get('userId', null)
+      );
+
+      // Photos subcollection under albums
       match /photos/{photoId} {
-        allow read: if request.auth != null;
-        allow create: if request.auth != null;
-        allow update, delete: if request.auth != null && request.auth.uid == resource.data.authorId;
+        allow read: if isSignedIn() && isAlbumMember(albumId);
+        allow create: if isSignedIn() &&
+          isAlbumMember(albumId) &&
+          request.resource.data.authorId == request.auth.uid;
+        allow update, delete: if isSignedIn() && request.auth.uid == resource.data.authorId;
 
-        // Comments subcollection for album photos
         match /comments/{commentId} {
-          // Anyone authenticated can read comments
-          allow read: if request.auth != null;
-
-          // Authenticated users can add comments
-          allow create: if request.auth != null;
-
-          // Only comment author can delete their comment
-          allow delete: if request.auth != null &&
-                           request.auth.uid == resource.data.userId;
+          allow read: if isSignedIn() && isAlbumMember(albumId);
+          allow create: if isSignedIn() &&
+            isAlbumMember(albumId) &&
+            request.resource.data.userId == request.auth.uid &&
+            request.resource.data.text is string &&
+            request.resource.data.text.size() > 0 &&
+            request.resource.data.text.size() <= 4000;
+          allow delete: if isSignedIn() && request.auth.uid == resource.data.userId;
         }
       }
     }
 
-    // Groups - private to creator
     // Groups - shareable with members
     match /groups/{groupId} {
-      // Allow read if creator OR member
-      allow read: if request.auth != null && (
-        resource.data.createdBy == request.auth.uid || 
+      allow read: if isSignedIn() && (
+        resource.data.createdBy == request.auth.uid ||
         request.auth.uid in resource.data.members
       );
-      
-      // Allow create if authenticated
-      allow create: if request.auth != null && request.resource.data.createdBy == request.auth.uid;
-      
-      // Allow update/delete ONLY if creator
-      allow update, delete: if request.auth != null && resource.data.createdBy == request.auth.uid;
+
+      allow create: if isSignedIn() && request.resource.data.createdBy == request.auth.uid;
+
+      allow update: if isSignedIn() && (
+        resource.data.createdBy == request.auth.uid ||
+        (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members']) &&
+          request.resource.data.members.hasAll(resource.data.members) &&
+          request.resource.data.members.size() <= resource.data.members.size() + 1 &&
+          request.auth.uid in request.resource.data.members
+        )
+      );
+
+      allow delete: if isSignedIn() && resource.data.createdBy == request.auth.uid;
     }
 
-    // Families - The new collection for Multi-Family Architecture
+    // Families - Multi-Family Architecture
     match /families/{familyId} {
-      // Allow read if user is in 'members' map or 'memberIds' array
-      allow read: if request.auth != null && (
-          (resource.data.members != null && resource.data.members[request.auth.uid] != null) ||
-          (resource.data.memberIds != null && request.auth.uid in resource.data.memberIds)
+      allow read: if isSignedIn() && (
+        resource.data.get('members', {}).get(request.auth.uid, null) != null ||
+        request.auth.uid in resource.data.get('memberIds', [])
       );
-      
-      // Allow write (create/update) if user is admin
-      allow write: if request.auth != null && (
-         // Case 1: New document (Create) - User must be admin in the new data
-         (resource == null && request.resource.data.members[request.auth.uid] == 'admin') ||
-         // Case 2: Existing document (Update) - User must be admin in the existing data
-         (resource != null && resource.data.members[request.auth.uid] == 'admin')
+
+      allow create: if isSignedIn() &&
+        request.resource.data.get('members', {}).get(request.auth.uid, null) == 'admin';
+
+      allow update: if isSignedIn() && (
+        resource.data.get('members', {}).get(request.auth.uid, null) == 'admin' ||
+        (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'memberIds']) &&
+          request.resource.data.members.diff(resource.data.members).affectedKeys().hasOnly([request.auth.uid]) &&
+          request.resource.data.members[request.auth.uid] == 'member' &&
+          request.resource.data.memberIds.hasAll(resource.data.get('memberIds', [])) &&
+          request.resource.data.memberIds.size() <= resource.data.get('memberIds', []).size() + 1 &&
+          request.auth.uid in request.resource.data.memberIds
+        )
       );
+
+      allow delete: if isSignedIn() &&
+        resource.data.get('members', {}).get(request.auth.uid, null) == 'admin';
     }
 
     // Videos - authenticated users have full access
     match /videos/{videoId} {
-      // Any authenticated user can read/write videos
-      allow read, write: if request.auth != null;
+      allow read, write: if isSignedIn();
 
-      // Comments subcollection for videos
       match /comments/{commentId} {
-        // Anyone authenticated can read comments
-        allow read: if request.auth != null;
+        allow read: if isSignedIn();
 
-        // Authenticated users can add comments
-        allow create: if request.auth != null;
+        allow create: if isSignedIn() &&
+          request.resource.data.userId == request.auth.uid &&
+          request.resource.data.text is string &&
+          request.resource.data.text.size() > 0 &&
+          request.resource.data.text.size() <= 4000;
 
-        // Comment author can update their own comment text
-        // Anyone can update likes array (for liking comments)
-        allow update: if request.auth != null && (
-          // Author can update text and updatedAt
-          (request.auth.uid == resource.data.userId &&
-           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'updatedAt'])) ||
-          // Anyone can update likes only
+        allow update: if isSignedIn() && (
+          (
+            request.auth.uid == resource.data.userId &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'updatedAt']) &&
+            request.resource.data.text is string &&
+            request.resource.data.text.size() > 0 &&
+            request.resource.data.text.size() <= 4000
+          ) ||
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes'])
         );
 
-        // Only comment author can delete their comment
-        allow delete: if request.auth != null &&
-                         request.auth.uid == resource.data.userId;
+        allow delete: if isSignedIn() && request.auth.uid == resource.data.userId;
       }
     }
 
     // Video Comments (top-level collection)
     match /video_comments/{commentId} {
-      // Anyone authenticated can read comments
-      allow read: if request.auth != null;
+      allow read: if isSignedIn();
 
-      // Authenticated users can add comments
-      allow create: if request.auth != null &&
-                       request.auth.uid == request.resource.data.userId;
+      allow create: if isSignedIn() &&
+        request.resource.data.userId == request.auth.uid &&
+        request.resource.data.text is string &&
+        request.resource.data.text.size() > 0 &&
+        request.resource.data.text.size() <= 4000;
 
-      // Comment author can update their own comment
-      // Anyone can update likes
-      allow update: if request.auth != null && (
-        (request.auth.uid == resource.data.userId &&
-         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'updatedAt'])) ||
+      allow update: if isSignedIn() && (
+        (
+          request.auth.uid == resource.data.userId &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'updatedAt']) &&
+          request.resource.data.text is string &&
+          request.resource.data.text.size() > 0 &&
+          request.resource.data.text.size() <= 4000
+        ) ||
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes'])
       );
 
-      // Only comment author can delete
-      allow delete: if request.auth != null &&
-                       request.auth.uid == resource.data.userId;
+      allow delete: if isSignedIn() && request.auth.uid == resource.data.userId;
     }
 
-    // Invitations - anyone can read by token to validate, only auth users can create/accept
+    // Invitations - get by exact token for invite preview, list only own invitations, admin-only create
     match /invitations/{token} {
-      allow read: if true; 
-      allow create: if request.auth != null;
-      allow update: if request.auth != null && 
-                       request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
+      allow get: if true;
+      allow list: if isSignedIn() && resource.data.invitedBy == request.auth.uid;
+      allow create: if isSignedIn() &&
+        request.resource.data.invitedBy == request.auth.uid &&
+        request.resource.data.status == 'pending' &&
+        request.resource.data.familyId is string &&
+        exists(/databases/$(database)/documents/families/$(request.resource.data.familyId)) &&
+        get(/databases/$(database)/documents/families/$(request.resource.data.familyId)).data.get('members', {}).get(request.auth.uid, null) == 'admin';
+      allow update: if isSignedIn() &&
+        resource.data.status == 'pending' &&
+        request.resource.data.status == 'accepted' &&
+        request.resource.data.acceptedBy == request.auth.uid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'acceptedBy', 'acceptedAt']);
     }
 
-    // Notifications - users can read/delete their own notifications
+    // Notifications - users can read/update/delete their own, create requires actorId == auth.uid
     match /notifications/{notificationId} {
-      // Allow read if the notification belongs to the user
-      allow read: if request.auth != null && request.auth.uid == resource.data.userId;
+      allow read: if isSignedIn() && request.auth.uid == resource.data.userId;
 
-      // Allow create by any authenticated user (to notify others)
-      allow create: if request.auth != null;
+      allow create: if isSignedIn() &&
+        request.resource.data.actorId == request.auth.uid &&
+        request.resource.data.userId is string;
 
-      // Allow update (mark as read) only by the owner
-      allow update: if request.auth != null && request.auth.uid == resource.data.userId;
+      allow update: if isSignedIn() && request.auth.uid == resource.data.userId;
 
-      // Allow delete only by the owner
-      allow delete: if request.auth != null && request.auth.uid == resource.data.userId;
+      allow delete: if isSignedIn() && request.auth.uid == resource.data.userId;
     }
 
     // Allow collection group queries for photos
     match /{path=**}/photos/{photoId} {
-      allow read: if request.auth != null;
+      allow read: if isSignedIn();
     }
 
     // Fallback: deny all other access

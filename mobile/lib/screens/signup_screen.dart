@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../services/auth_service.dart';
+import '../services/deep_link_manager.dart';
+import 'login_screen.dart';
 
 class SignupScreen extends StatefulWidget {
   const SignupScreen({super.key});
@@ -29,8 +31,11 @@ class _SignupScreenState extends State<SignupScreen> {
         password: _passwordController.text.trim(),
         name: _nameController.text.trim(),
       );
+      if (DeepLinkManager().hasPendingInvite) {
+        await DeepLinkManager().acceptPendingInvite();
+      }
       if (mounted) {
-        Navigator.pop(context); // Go back to login screen
+        Navigator.of(context).popUntil((route) => route.isFirst);
       }
     } catch (e) {
       if (mounted) {
@@ -60,14 +65,34 @@ class _SignupScreenState extends State<SignupScreen> {
         elevation: 0,
       ),
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 30),
-          child: Form(
-            key: _formKey,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const SizedBox(height: 20),
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: Container(
+                padding: const EdgeInsets.all(28),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.surface,
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(
+                    color: Theme.of(context).colorScheme.outlineVariant,
+                    width: 1.5,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.06),
+                      blurRadius: 24,
+                      offset: const Offset(0, 10),
+                    ),
+                  ],
+                ),
+                child: Form(
+                  key: _formKey,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const SizedBox(height: 8),
                 Text(
                   'Join Famoria',
                   textAlign: TextAlign.center,
@@ -96,6 +121,12 @@ class _SignupScreenState extends State<SignupScreen> {
                     try {
                       final authService = Provider.of<AuthService>(context, listen: false);
                       await authService.signInWithGoogle();
+                      if (DeepLinkManager().hasPendingInvite) {
+                        await DeepLinkManager().acceptPendingInvite();
+                      }
+                      if (mounted) {
+                        Navigator.of(context).popUntil((route) => route.isFirst);
+                      }
                     } catch (e) {
                       if (mounted) {
                         messenger.showSnackBar(
@@ -257,7 +288,12 @@ class _SignupScreenState extends State<SignupScreen> {
                       style: TextStyle(color: isDark ? Colors.white70 : Colors.black54),
                     ),
                     TextButton(
-                      onPressed: () => Navigator.pop(context),
+                      onPressed: () {
+                        Navigator.pushReplacement(
+                          context,
+                          MaterialPageRoute(builder: (_) => const LoginScreen()),
+                        );
+                      },
                       child: Text(
                         'Login',
                         style: TextStyle(
@@ -269,6 +305,9 @@ class _SignupScreenState extends State<SignupScreen> {
                   ],
                 ),
               ],
+            ),
+          ),
+              ),
             ),
           ),
         ),

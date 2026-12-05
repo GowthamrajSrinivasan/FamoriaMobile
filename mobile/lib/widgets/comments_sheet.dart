@@ -136,6 +136,10 @@ class _CommentsSheetState extends State<CommentsSheet> {
                   itemCount: comments.length,
                   itemBuilder: (context, index) {
                     final comment = comments[index];
+                    final currentUid = FirebaseAuth.instance.currentUser?.uid;
+                    final isOwnComment = currentUid != null && comment.userId == currentUid;
+                    final isLiked = currentUid != null && comment.likes.contains(currentUid);
+
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 20),
                       child: Row(
@@ -182,6 +186,44 @@ class _CommentsSheetState extends State<CommentsSheet> {
                               ],
                             ),
                           ),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                icon: Icon(
+                                  isLiked ? Icons.favorite : Icons.favorite_border,
+                                  size: 18,
+                                  color: isLiked ? Colors.red : Colors.grey.shade500,
+                                ),
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(),
+                                onPressed: () => _interactionService.toggleCommentLike(
+                                  memoryId: widget.memoryId,
+                                  commentId: comment.id,
+                                  isCurrentlyLiked: isLiked,
+                                ),
+                              ),
+                              if (comment.likes.isNotEmpty) ...[
+                                const SizedBox(width: 4),
+                                Text(
+                                  '${comment.likes.length}',
+                                  style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                                ),
+                              ],
+                              if (isOwnComment) ...[
+                                const SizedBox(width: 8),
+                                IconButton(
+                                  icon: Icon(Icons.delete_outline, size: 18, color: Colors.grey.shade500),
+                                  padding: EdgeInsets.zero,
+                                  constraints: const BoxConstraints(),
+                                  onPressed: () => _interactionService.deleteComment(
+                                    memoryId: widget.memoryId,
+                                    commentId: comment.id,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
                         ],
                       ),
                     );
@@ -200,8 +242,10 @@ class _CommentsSheetState extends State<CommentsSheet> {
                 Expanded(
                   child: TextField(
                     controller: _commentController,
+                    style: const TextStyle(color: Colors.black),
                     decoration: InputDecoration(
                       hintText: 'Add a comment...',
+                      hintStyle: TextStyle(color: Colors.grey.shade600),
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(25),
                         borderSide: BorderSide.none,

@@ -7,6 +7,7 @@ class UserProfile {
   final String? photoUrl;
   final DateTime? updatedAt;
   final String? familyGroupId;
+  final String? currentFamilyId;
 
   UserProfile({
     required this.uid,
@@ -15,10 +16,26 @@ class UserProfile {
     this.photoUrl,
     this.updatedAt,
     this.familyGroupId,
+    this.currentFamilyId,
     this.familyIds = const [],
   });
 
   final List<String> familyIds;
+
+  /// Returns the active family ID, preferring `currentFamilyId`, then
+  /// `familyGroupId`, then the first entry in `familyIds`.
+  String? get activeFamilyId {
+    if (currentFamilyId != null && currentFamilyId!.isNotEmpty) {
+      return currentFamilyId;
+    }
+    if (familyGroupId != null && familyGroupId!.isNotEmpty) {
+      return familyGroupId;
+    }
+    if (familyIds.isNotEmpty) {
+      return familyIds.first;
+    }
+    return null;
+  }
 
   Map<String, dynamic> toMap() {
     return {
@@ -28,7 +45,7 @@ class UserProfile {
       'photoUrl': photoUrl,
       'updatedAt': updatedAt != null ? Timestamp.fromDate(updatedAt!) : FieldValue.serverTimestamp(),
       'familyGroupId': familyGroupId,
-      'familyGroupId': familyGroupId,
+      'currentFamilyId': currentFamilyId,
       'families': familyIds, // Web alignment: Field is named 'families'
     };
   }
@@ -58,6 +75,7 @@ class UserProfile {
               ? DateTime.tryParse(map['updatedAt']) 
               : null),
       familyGroupId: map['familyGroupId'],
+      currentFamilyId: map['currentFamilyId'],
       familyIds: families,
     );
   }

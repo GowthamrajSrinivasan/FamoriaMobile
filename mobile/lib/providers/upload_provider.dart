@@ -17,6 +17,7 @@ class CreateAlbumTask extends QueueTask {
   final List<String> members;
   final String userId;
   final String category;
+  final String? familyGroupId;
 
   CreateAlbumTask({
     required this.name,
@@ -24,6 +25,7 @@ class CreateAlbumTask extends QueueTask {
     required this.members,
     required this.userId,
     this.category = 'General',
+    this.familyGroupId,
   });
 
   @override
@@ -55,6 +57,7 @@ class CreateAlbumTask extends QueueTask {
       privacy: 'family',
       category: category,
       masterKeyId: 'FAMILY_MASTER_KEY',
+      familyGroupId: familyGroupId,
     );
 
     provider._updateTaskProgress(0.8, 'Finalizing album...');
@@ -99,6 +102,7 @@ class UpdateAlbumTask extends QueueTask {
       privacy: album.privacy,
       category: album.category,
       masterKeyId: album.masterKeyId,
+      familyGroupId: album.familyGroupId,
     );
 
     provider._updateTaskProgress(0.8, 'Finalizing updates...');
@@ -126,6 +130,7 @@ class UploadMemoryTask extends QueueTask {
     final imageUrls = await memoryService.uploadPhotos(
       memory.albumId,
       photos,
+      familyId: memory.familyGroupId,
       onBatchProgress: (p) {
         final completed = (p * photos.length).toInt();
         provider._updateTaskProgress(p, 'Uploading $completed of ${photos.length}');
@@ -145,6 +150,7 @@ class UploadMemoryTask extends QueueTask {
       createdAt: memory.createdAt,
       createdBy: memory.createdBy,
       authorId: memory.authorId,
+      familyGroupId: memory.familyGroupId,
     );
 
     await memoryService.createMemory(finalizedMemory);
@@ -192,6 +198,7 @@ class UploadProvider extends ChangeNotifier {
     required List<String> members,
     required String userId,
     String category = 'General',
+    String? familyGroupId,
   }) {
     _queue.add(CreateAlbumTask(
       name: name,
@@ -199,6 +206,7 @@ class UploadProvider extends ChangeNotifier {
       members: members,
       userId: userId,
       category: category,
+      familyGroupId: familyGroupId,
     ));
     _startProcessing();
   }
