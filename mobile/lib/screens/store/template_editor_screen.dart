@@ -4,8 +4,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
 import '../../models/template_model.dart';
 import '../../models/template_library_model.dart';
+import '../../services/holiday_service.dart';
 import '../../services/pdf_export_service.dart';
 import '../../services/template_library_service.dart';
+import '../../services/template_service.dart';
+import '../../services/template_storage_service.dart';
 import 'template_library_modal.dart';
 import '../../widgets/image_crop_editor.dart';
 import 'package:screenshot/screenshot.dart';
@@ -60,13 +63,38 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
   Color? _backgroundColor;
   Color _pickerColor = Colors.white; // Current color in picker
 
+  // Draggable layout positions (in base canvas coordinates)
+  final Map<String, Offset> _slotPositions = {};
+  Offset _monthBadgeOffset = const Offset(37.5, 505);
+  Offset _dateGridOffset = const Offset(195, 495);
+  Offset _holidaysOffset = const Offset(37.5, 742);
+  String _holidayRegion = 'India';
+
   @override
   void initState() {
     super.initState();
+    _initDefaultLayout();
     _loadPreviousSelections();
   }
 
+  void _initDefaultLayout() {
+    final bool isLandscape = widget.template.pageSize.contains('Landscape');
+    for (final slot in widget.template.slots) {
+      _slotPositions[slot.id] = Offset(slot.x, slot.y);
+    }
+    if (isLandscape) {
+      _monthBadgeOffset = const Offset(395, 36);
+      _dateGridOffset = const Offset(395, 130);
+      _holidaysOffset = const Offset(395, 445);
+    } else {
+      _monthBadgeOffset = const Offset(37.5, 505);
+      _dateGridOffset = const Offset(195, 495);
+      _holidaysOffset = const Offset(37.5, 742);
+    }
+  }
+
   Future<void> _loadPreviousSelections() async {
+    await TemplateLibraryService.ensureLoaded();
     final prefs = await SharedPreferences.getInstance();
     final key = 'template_selection_${widget.template.id}';
     final selectionJson = prefs.getString(key);
@@ -74,10 +102,48 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
     if (selectionJson != null) {
       try {
         final data = json.decode(selectionJson);
+        if (!mounted) return;
         setState(() {
           _backgroundAssetId = data['backgroundAssetId'];
           _dateStyleAssetId = data['dateStyleAssetId'];
           _photoAssetIds = Map<String, String>.from(data['photoAssetIds'] ?? {});
+          if (data['holidayRegion'] is String) {
+            _holidayRegion = data['holidayRegion'] as String;
+          }
+          if (data['slotPositions'] is Map) {
+            final raw = Map<String, dynamic>.from(data['slotPositions']);
+            for (final entry in raw.entries) {
+              if (entry.value is Map) {
+                final m = Map<String, dynamic>.from(entry.value);
+                final dx = (m['dx'] as num?)?.toDouble();
+                final dy = (m['dy'] as num?)?.toDouble();
+                if (dx != null && dy != null) {
+                  _slotPositions[entry.key] = Offset(dx, dy);
+                }
+              }
+            }
+          }
+          if (data['monthBadgeOffset'] is Map) {
+            final m = Map<String, dynamic>.from(data['monthBadgeOffset']);
+            _monthBadgeOffset = Offset(
+              (m['dx'] as num?)?.toDouble() ?? _monthBadgeOffset.dx,
+              (m['dy'] as num?)?.toDouble() ?? _monthBadgeOffset.dy,
+            );
+          }
+          if (data['dateGridOffset'] is Map) {
+            final m = Map<String, dynamic>.from(data['dateGridOffset']);
+            _dateGridOffset = Offset(
+              (m['dx'] as num?)?.toDouble() ?? _dateGridOffset.dx,
+              (m['dy'] as num?)?.toDouble() ?? _dateGridOffset.dy,
+            );
+          }
+          if (data['holidaysOffset'] is Map) {
+            final m = Map<String, dynamic>.from(data['holidaysOffset']);
+            _holidaysOffset = Offset(
+              (m['dx'] as num?)?.toDouble() ?? _holidaysOffset.dx,
+              (m['dy'] as num?)?.toDouble() ?? _holidaysOffset.dy,
+            );
+          }
         });
 
         // Load template assets into files
@@ -95,6 +161,22 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
       'backgroundAssetId': _backgroundAssetId,
       'dateStyleAssetId': _dateStyleAssetId,
       'photoAssetIds': _photoAssetIds,
+      'holidayRegion': _holidayRegion,
+      'slotPositions': _slotPositions.map(
+        (k, v) => MapEntry(k, {'dx': v.dx, 'dy': v.dy}),
+      ),
+      'monthBadgeOffset': {
+        'dx': _monthBadgeOffset.dx,
+        'dy': _monthBadgeOffset.dy,
+      },
+      'dateGridOffset': {
+        'dx': _dateGridOffset.dx,
+        'dy': _dateGridOffset.dy,
+      },
+      'holidaysOffset': {
+        'dx': _holidaysOffset.dx,
+        'dy': _holidaysOffset.dy,
+      },
     };
     await prefs.setString(key, json.encode(data));
   }
@@ -102,33 +184,80 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
   Future<void> _loadTemplateAssets() async {
     // Load background from template
     if (_backgroundAssetId != null && !_backgroundAssetId!.startsWith('local_')) {
-      final asset = TemplateLibraryService.getAssetById(_backgroundAssetId!);
-      if (asset != null) {
-        // For asset-based backgrounds, we'll use them directly in PDF export
-        // No need to load as File here
-      }
+      await _resolveRemoteAssetToState(
+        TemplateCategory.backgrounds,
+        _backgroundAssetId!,
+      );
     }
 
     // Load date style from template
     if (_dateStyleAssetId != null && !_dateStyleAssetId!.startsWith('local_')) {
-      final asset = TemplateLibraryService.getAssetById(_dateStyleAssetId!);
-      if (asset != null) {
-        // Similar to background, use in PDF export
-      }
+      await _resolveRemoteAssetToState(
+        TemplateCategory.dateStyles,
+        _dateStyleAssetId!,
+      );
     }
 
     // Load photos from templates
     for (final entry in _photoAssetIds.entries) {
       final slotId = entry.key;
       final assetId = entry.value;
-      
+
       if (!assetId.startsWith('local_')) {
-        final asset = TemplateLibraryService.getAssetById(assetId);
-        if (asset != null) {
-          // For templates, we need to convert asset path to actual file
-          // This will be handled in the preview/export
-        }
+        await _resolveRemoteAssetToState(
+          TemplateCategory.photos,
+          assetId,
+          slotId: slotId,
+        );
       }
+    }
+  }
+
+  /// Resolves a remote [TemplateAsset] into a local [File] in state.
+  /// Shows the cached thumbnail immediately if available, then upgrades to
+  /// the full-resolution file once downloaded.
+  Future<void> _resolveRemoteAssetToState(
+    TemplateCategory category,
+    String assetId, {
+    String? slotId,
+  }) async {
+    await TemplateLibraryService.ensureLoaded();
+    final asset = TemplateLibraryService.getAssetById(assetId);
+    if (asset == null || !asset.isRemote) return;
+
+    void applyFile(File file) {
+      if (!mounted) return;
+      setState(() {
+        if (category == TemplateCategory.backgrounds) {
+          if (_backgroundAssetId == assetId) {
+            _backgroundFile = file;
+          }
+        } else if (category == TemplateCategory.dateStyles) {
+          if (_dateStyleAssetId == assetId) {
+            _dateStyleFile = file;
+          }
+        } else if (slotId != null) {
+          if (_photoAssetIds[slotId] == assetId) {
+            _photos[slotId] = file;
+          }
+        }
+      });
+    }
+
+    if (asset.thumbStoragePath != null &&
+        asset.thumbStoragePath!.isNotEmpty &&
+        asset.thumbStoragePath != asset.storagePath) {
+      final thumbFile = await TemplateStorageService.instance
+          .resolveAssetFile(asset, thumbnail: true);
+      if (thumbFile != null) {
+        applyFile(thumbFile);
+      }
+    }
+
+    final fullFile = await TemplateStorageService.instance
+        .resolveAssetFile(asset, thumbnail: false);
+    if (fullFile != null) {
+      applyFile(fullFile);
     }
   }
 
@@ -155,19 +284,17 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
           setState(() {
             if (category == TemplateCategory.backgrounds) {
               _backgroundAssetId = assetId;
+              _backgroundColor = null; // Clear solid color when image chosen
               if (localFile != null) {
                 _backgroundFile = localFile;
               } else {
-                // Load from asset
-                final asset = TemplateLibraryService.getAssetById(assetId);
-                _backgroundFile = null; // Will use asset path in PDF
+                _backgroundFile = null;
               }
             } else if (category == TemplateCategory.dateStyles) {
               _dateStyleAssetId = assetId;
               if (localFile != null) {
                 _dateStyleFile = localFile;
               } else {
-                final asset = TemplateLibraryService.getAssetById(assetId);
                 _dateStyleFile = null;
               }
             } else if (slotId != null) {
@@ -176,15 +303,14 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
                 _photos[slotId] = localFile;
                 _crops[slotId] = CropData();
               } else {
-                // For template photos, we'll handle them differently
-                final asset = TemplateLibraryService.getAssetById(assetId);
-                if (asset != null) {
-                  // Mark this for loading from asset
-                  _photos.remove(slotId);
-                }
+                _photos.remove(slotId);
+                _crops[slotId] = CropData();
               }
             }
           });
+          if (localFile == null) {
+            _resolveRemoteAssetToState(category, assetId, slotId: slotId);
+          }
           _saveSelections();
         },
       ),
@@ -205,6 +331,11 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
         photoAssetIds: _photoAssetIds,
         backgroundColor: _backgroundColor,
         customTexts: _customTexts,
+        slotPositions: _slotPositions,
+        monthBadgeOffset: _monthBadgeOffset,
+        dateGridOffset: _dateGridOffset,
+        holidaysOffset: _holidaysOffset,
+        holidayRegion: _holidayRegion,
       );
       
       await _pdfService.previewPdf(pdfBytes);
@@ -258,49 +389,82 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
             // Slots
             ...widget.template.slots.map((slot) {
               final cropData = _crops[slot.id] ?? CropData();
-              
-              // Rendered Slot Dimensions
+              final pos = _slotPositions[slot.id] ?? Offset(slot.x, slot.y);
               final slotW = slot.width * scale;
               final slotH = slot.height * scale;
 
               return Positioned(
-                left: slot.x * scale,
-                top: slot.y * scale,
+                left: pos.dx * scale,
+                top: pos.dy * scale,
                 width: slotW,
                 height: slotH,
                 child: Container(
-                    width: slotW,
-                    height: slotH,
-                    child: ClipRect(
-                      child: Transform.scale(
-                        scale: cropData.scale,
-                        child: Transform.translate(
-                          offset: Offset(cropData.dx * slotW, cropData.dy * slotH),
-                          child: _buildPreviewImage(slot.id),
-                        ),
+                  padding: widget.template.type == TemplateType.calendar
+                      ? EdgeInsets.all(6 * scale)
+                      : EdgeInsets.zero,
+                  decoration: widget.template.type == TemplateType.calendar
+                      ? BoxDecoration(
+                          color: Colors.white,
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.12),
+                              blurRadius: 6 * scale,
+                            ),
+                          ],
+                        )
+                      : null,
+                  child: ClipRect(
+                    child: Transform.scale(
+                      scale: cropData.scale,
+                      child: Transform.translate(
+                        offset: Offset(cropData.dx * slotW, cropData.dy * slotH),
+                        child: _buildPreviewImage(slot.id),
                       ),
                     ),
-                  ),
-              );
-            }),
-
-            // Static Texts
-            ...widget.template.texts.map((text) {
-              return Positioned(
-                left: text.x * scale,
-                top: text.y * scale,
-                child: Text(
-                  text.defaultValue,
-                  style: TextStyle(
-                    fontSize: text.fontSize * scale,
-                    fontFamily: text.font,
-                    color: Color(text.color).withOpacity(1.0),
-                    // Ensure no decoration needed for export
-                    decoration: TextDecoration.none,
                   ),
                 ),
               );
             }),
+
+            // Calendar Month Badge, Date Grid & Govt Holidays
+            if (widget.template.type == TemplateType.calendar &&
+                widget.template.month != null &&
+                widget.template.year != null) ...[
+              Positioned(
+                left: _monthBadgeOffset.dx * scale,
+                top: _monthBadgeOffset.dy * scale,
+                child: _buildCalendarMonthBadge(scale, isExport: true),
+              ),
+              Positioned(
+                left: _dateGridOffset.dx * scale,
+                top: _dateGridOffset.dy * scale,
+                child: _buildCalendarDateGrid(scale),
+              ),
+              if (_holidayRegion != 'None')
+                Positioned(
+                  left: _holidaysOffset.dx * scale,
+                  top: _holidaysOffset.dy * scale,
+                  child: _buildCalendarHolidaysBox(scale),
+                ),
+            ],
+
+            // Static Texts (non-calendar templates)
+            if (widget.template.type != TemplateType.calendar)
+              ...widget.template.texts.map((text) {
+                return Positioned(
+                  left: text.x * scale,
+                  top: text.y * scale,
+                  child: Text(
+                    text.defaultValue,
+                    style: TextStyle(
+                      fontSize: text.fontSize * scale,
+                      fontFamily: text.font,
+                      color: Color(text.color).withOpacity(1.0),
+                      decoration: TextDecoration.none,
+                    ),
+                  ),
+                );
+              }),
 
              // Custom Texts
             ..._customTexts.map((textOverlay) {
@@ -582,21 +746,28 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
     });
   }
 
-  void _openCropEditor(String slotId) {
+  Future<void> _openCropEditor(String slotId) async {
     File? imageFile = _photos[slotId];
     String? assetPath;
-    
+
     // If no local file, check if we have a template asset
     if (imageFile == null && _photoAssetIds.containsKey(slotId)) {
       final assetId = _photoAssetIds[slotId]!;
       final asset = TemplateLibraryService.getAssetById(assetId);
       if (asset != null) {
-        assetPath = asset.assetPath;
+        if (asset.isRemote) {
+          imageFile = await TemplateStorageService.instance
+              .resolveAssetFile(asset);
+        } else {
+          assetPath = asset.assetPath;
+        }
       }
     }
 
+    if (!mounted) return;
+
     // Only open if we have an image
-    if (imageFile == null && assetPath == null) {
+    if (imageFile == null && (assetPath == null || assetPath.isEmpty)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Add an image first to adjust it')),
       );
@@ -678,6 +849,31 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
     );
   }
 
+  Widget _buildTemplateAssetImage(
+    TemplateAsset asset, {
+    required BoxFit fit,
+    required Widget fallback,
+  }) {
+    if (asset.isRemote) {
+      return FutureBuilder<File?>(
+        future: TemplateStorageService.instance.resolveAssetFile(asset),
+        builder: (ctx, snapshot) {
+          final file = snapshot.data;
+          if (file != null) {
+            return Image.file(file, fit: fit);
+          }
+          return fallback;
+        },
+      );
+    }
+    if (asset.assetPath.isEmpty) return fallback;
+    return Image.asset(
+      asset.assetPath,
+      fit: fit,
+      errorBuilder: (ctx, err, stack) => fallback,
+    );
+  }
+
   Widget _buildPreviewImage(String slotId) {
     Widget image;
     // Check if we have a local file
@@ -689,11 +885,13 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
       final assetId = _photoAssetIds[slotId]!;
       final asset = TemplateLibraryService.getAssetById(assetId);
       if (asset != null) {
-        image = Image.asset(asset.assetPath, fit: BoxFit.cover,
-          errorBuilder: (ctx, err, stack) => const Icon(Icons.image, color: Colors.white),
+        image = _buildTemplateAssetImage(
+          asset,
+          fit: BoxFit.cover,
+          fallback: const Icon(Icons.image, color: Colors.white),
         );
       } else {
-         image = const Icon(Icons.add_photo_alternate, color: Colors.white);
+        image = const Icon(Icons.add_photo_alternate, color: Colors.white);
       }
     } else {
       image = const Icon(Icons.add_photo_alternate, color: Colors.white);
@@ -722,8 +920,10 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
     if (_backgroundAssetId != null && !_backgroundAssetId!.startsWith('local_')) {
       final asset = TemplateLibraryService.getAssetById(_backgroundAssetId!);
       if (asset != null) {
-        return Image.asset(asset.assetPath, fit: BoxFit.cover,
-          errorBuilder: (ctx, err, stack) => Container(color: const Color(0xFFFFE6E6)),
+        return _buildTemplateAssetImage(
+          asset,
+          fit: BoxFit.cover,
+          fallback: Container(color: const Color(0xFFFFE6E6)),
         );
       }
     }
@@ -742,9 +942,10 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
     if (_dateStyleAssetId != null && !_dateStyleAssetId!.startsWith('local_')) {
       final asset = TemplateLibraryService.getAssetById(_dateStyleAssetId!);
       if (asset != null) {
-        return Image.asset(asset.assetPath, fit: BoxFit.contain,
-           // If asset fails, don't render anything (transparent)
-           errorBuilder: (ctx, err, stack) => const SizedBox(),
+        return _buildTemplateAssetImage(
+          asset,
+          fit: BoxFit.contain,
+          fallback: const SizedBox(),
         );
       }
     }
@@ -816,94 +1017,199 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
                                         child: _buildDateStylePreview(),
                                       ),
                           
-                                    // Slots
+                                    // Slots (every slot is draggable anywhere on the canvas)
                                     ...widget.template.slots.map((slot) {
-                                      final hasImage = _photos.containsKey(slot.id) || 
-                                                      _photoAssetIds.containsKey(slot.id);
+                                      final hasImage = _photos.containsKey(slot.id) ||
+                                          _photoAssetIds.containsKey(slot.id);
                                       final cropData = _crops[slot.id] ?? CropData();
-                                      
-                                      // Rendered Slot Dimensions
+                                      final pos = _slotPositions[slot.id] ??
+                                          Offset(slot.x, slot.y);
+
                                       final slotW = slot.width * scale;
                                       final slotH = slot.height * scale;
+                                      final baseH = isLandscape ? 595.0 : 842.0;
 
                                       return Positioned(
-                                        left: slot.x * scale,
-                                        top: slot.y * scale,
+                                        left: pos.dx * scale,
+                                        top: pos.dy * scale,
                                         width: slotW,
                                         height: slotH,
                                         child: DragTarget<String>(
                                           onAccept: (fromSlot) {
-                                             if (fromSlot != slot.id) _swapImages(fromSlot, slot.id);
+                                            if (fromSlot != slot.id) {
+                                              _swapImages(fromSlot, slot.id);
+                                            }
                                           },
                                           builder: (context, _, __) {
-                                            // Content
                                             final content = Container(
                                               width: slotW,
                                               height: slotH,
+                                              padding: widget.template.type ==
+                                                      TemplateType.calendar
+                                                  ? EdgeInsets.all(6 * scale)
+                                                  : EdgeInsets.zero,
                                               decoration: BoxDecoration(
-                                                color: Colors.grey.withOpacity(0.3),
+                                                color: widget.template.type ==
+                                                        TemplateType.calendar
+                                                    ? Colors.white
+                                                    : Colors.grey
+                                                        .withValues(alpha: 0.3),
                                                 border: Border.all(
-                                                  color: hasImage 
-                                                    ? Theme.of(context).primaryColor.withOpacity(0.5)
-                                                    : Colors.grey.shade400,
+                                                  color: hasImage
+                                                      ? Theme.of(context)
+                                                          .primaryColor
+                                                          .withValues(alpha: 0.5)
+                                                      : Colors.grey.shade400,
                                                   width: hasImage ? 2 : 1,
                                                 ),
+                                                boxShadow: widget.template.type ==
+                                                        TemplateType.calendar
+                                                    ? [
+                                                        BoxShadow(
+                                                          color: Colors.black
+                                                              .withValues(
+                                                                  alpha: 0.12),
+                                                          blurRadius: 6 * scale,
+                                                        ),
+                                                      ]
+                                                    : null,
                                               ),
                                               child: ClipRect(
                                                 child: Transform.scale(
                                                   scale: cropData.scale,
                                                   child: Transform.translate(
-                                                    // DENORMALIZE: dx/dy are percentages (0.0-1.0)
-                                                    offset: Offset(cropData.dx * slotW, cropData.dy * slotH),
-                                                    child: _buildPreviewImage(slot.id),
+                                                    offset: Offset(
+                                                        cropData.dx * slotW,
+                                                        cropData.dy * slotH),
+                                                    child: _buildPreviewImage(
+                                                        slot.id),
                                                   ),
                                                 ),
                                               ),
                                             );
 
-                                            return LongPressDraggable<String>(
-                                              data: slot.id,
-                                              feedback: Opacity(
-                                                opacity: 0.7, 
-                                                child: SizedBox(
-                                                  width: slotW,
-                                                  height: slotH,
-                                                  child: Material(child: _buildPreviewImage(slot.id)) // Needs material
-                                                )
-                                              ),
-                                              childWhenDragging: Opacity(opacity: 0.3, child: content),
-                                              child: GestureDetector(
-                                                onTap: () {
-                                                  if (hasImage) {
-                                                    _showSlotOptions(slot.id);
-                                                  } else {
-                                                    _showTemplateLibrary(TemplateCategory.photos, slotId: slot.id);
-                                                  }
-                                                },
-                                                onLongPress: hasImage ? () => _openCropEditor(slot.id) : null,
-                                                child: content,
-                                              ),
+                                            return GestureDetector(
+                                              onPanUpdate: (details) {
+                                                setState(() {
+                                                  final next = pos +
+                                                      details.delta / scale;
+                                                  _slotPositions[slot.id] =
+                                                      _clampOffset(
+                                                    next,
+                                                    maxX: baseWidth - slot.width,
+                                                    maxY: baseH - slot.height,
+                                                  );
+                                                });
+                                              },
+                                              onPanEnd: (_) => _saveSelections(),
+                                              onTap: () {
+                                                if (hasImage) {
+                                                  _showSlotOptions(slot.id);
+                                                } else {
+                                                  _showTemplateLibrary(
+                                                    TemplateCategory.photos,
+                                                    slotId: slot.id,
+                                                  );
+                                                }
+                                              },
+                                              onLongPress: hasImage
+                                                  ? () =>
+                                                      _openCropEditor(slot.id)
+                                                  : null,
+                                              child: content,
                                             );
-                                          }
+                                          },
                                         ),
                                       );
                                     }),
-                          
-                                    // Static Texts
-                                    ...widget.template.texts.map((text) {
-                                      return Positioned(
-                                        left: text.x * scale,
-                                        top: text.y * scale,
-                                        child: Text(
-                                          text.defaultValue,
-                                          style: TextStyle(
-                                            fontSize: text.fontSize * scale,
-                                            fontFamily: text.font,
-                                            color: Color(text.color).withOpacity(1.0),
+
+                                    // Draggable Calendar Month Badge, Date Grid & Govt Holidays
+                                    if (widget.template.type ==
+                                            TemplateType.calendar &&
+                                        widget.template.month != null &&
+                                        widget.template.year != null) ...[
+                                      Positioned(
+                                        left: _monthBadgeOffset.dx * scale,
+                                        top: _monthBadgeOffset.dy * scale,
+                                        child: GestureDetector(
+                                          onPanUpdate: (details) {
+                                            final baseH =
+                                                isLandscape ? 595.0 : 842.0;
+                                            setState(() {
+                                              _monthBadgeOffset = _clampOffset(
+                                                _monthBadgeOffset +
+                                                    details.delta / scale,
+                                                maxX: baseWidth - 110,
+                                                maxY: baseH - 70,
+                                              );
+                                            });
+                                          },
+                                          onPanEnd: (_) => _saveSelections(),
+                                          child: _buildCalendarMonthBadge(scale),
+                                        ),
+                                      ),
+                                      Positioned(
+                                        left: _dateGridOffset.dx * scale,
+                                        top: _dateGridOffset.dy * scale,
+                                        child: GestureDetector(
+                                          onPanUpdate: (details) {
+                                            final baseH =
+                                                isLandscape ? 595.0 : 842.0;
+                                            setState(() {
+                                              _dateGridOffset = _clampOffset(
+                                                _dateGridOffset +
+                                                    details.delta / scale,
+                                                maxX: baseWidth - 260,
+                                                maxY: baseH - 180,
+                                              );
+                                            });
+                                          },
+                                          onPanEnd: (_) => _saveSelections(),
+                                          child: _buildCalendarDateGrid(scale),
+                                        ),
+                                      ),
+                                      if (_holidayRegion != 'None')
+                                        Positioned(
+                                          left: _holidaysOffset.dx * scale,
+                                          top: _holidaysOffset.dy * scale,
+                                          child: GestureDetector(
+                                            onPanUpdate: (details) {
+                                              final baseH =
+                                                  isLandscape ? 595.0 : 842.0;
+                                              setState(() {
+                                                _holidaysOffset = _clampOffset(
+                                                  _holidaysOffset +
+                                                      details.delta / scale,
+                                                  maxX: baseWidth - 260,
+                                                  maxY: baseH - 60,
+                                                );
+                                              });
+                                            },
+                                            onPanEnd: (_) => _saveSelections(),
+                                            child:
+                                                _buildCalendarHolidaysBox(scale),
                                           ),
                                         ),
-                                      );
-                                    }),
+                                    ],
+
+                                    // Static Texts (non-calendar)
+                                    if (widget.template.type !=
+                                        TemplateType.calendar)
+                                      ...widget.template.texts.map((text) {
+                                        return Positioned(
+                                          left: text.x * scale,
+                                          top: text.y * scale,
+                                          child: Text(
+                                            text.defaultValue,
+                                            style: TextStyle(
+                                              fontSize: text.fontSize * scale,
+                                              fontFamily: text.font,
+                                              color: Color(text.color)
+                                                  .withOpacity(1.0),
+                                            ),
+                                          ),
+                                        );
+                                      }),
 
                                     // Custom Texts
                                     ..._customTexts.map((textOverlay) {
@@ -951,19 +1257,58 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
                 color: Colors.grey.shade100,
                 child: Column(
                   children: [
-                    const Text('Tap Image for Options • Hold & Drag to Swap', style: TextStyle(color: Colors.grey)),
+                    Text(
+                      widget.template.type == TemplateType.calendar
+                          ? 'Drag any item (photo, month, dates, holidays) • Tap photo to change'
+                          : 'Tap Image for Options • Drag items to reposition',
+                      style: const TextStyle(color: Colors.grey, fontSize: 12),
+                      textAlign: TextAlign.center,
+                    ),
                     const SizedBox(height: 8),
                     SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
                       child: Row(
                         children: [
-                           _buildControlChip(Icons.add_a_photo, 'Add/Replace', null),
-                           const SizedBox(width: 8),
-                           _buildControlChip(Icons.text_fields, 'Add Text', _addCustomText),
-                           const SizedBox(width: 8),
-                           _buildControlChip(Icons.format_color_fill, 'Back Color', _pickBackgroundColor),
-                           const SizedBox(width: 8),
-                           _buildControlChip(Icons.wallpaper, 'Back Image', () => _showTemplateLibrary(TemplateCategory.backgrounds)),
+                          _buildControlChip(
+                            Icons.add_a_photo,
+                            'Photo',
+                            widget.template.slots.isNotEmpty
+                                ? () => _showTemplateLibrary(
+                                      TemplateCategory.photos,
+                                      slotId: widget.template.slots.first.id,
+                                    )
+                                : null,
+                          ),
+                          const SizedBox(width: 8),
+                          _buildControlChip(
+                              Icons.wallpaper,
+                              'Background',
+                              () => _showTemplateLibrary(
+                                  TemplateCategory.backgrounds)),
+                          const SizedBox(width: 8),
+                          _buildControlChip(Icons.format_color_fill,
+                              'Back Color', _pickBackgroundColor),
+                          const SizedBox(width: 8),
+                          _buildControlChip(
+                              Icons.text_fields, 'Add Text', _addCustomText),
+                          if (widget.template.type ==
+                              TemplateType.calendar) ...[
+                            const SizedBox(width: 8),
+                            _buildControlChip(
+                              Icons.event_available,
+                              'Holidays: $_holidayRegion',
+                              _pickHolidayRegion,
+                            ),
+                          ],
+                          const SizedBox(width: 8),
+                          _buildControlChip(
+                            Icons.restart_alt,
+                            'Reset Layout',
+                            () {
+                              setState(_initDefaultLayout);
+                              _saveSelections();
+                            },
+                          ),
                         ],
                       ),
                     ),
@@ -972,6 +1317,272 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
               ),
             ],
           ),
+    );
+  }
+
+  Offset _clampOffset(
+    Offset raw, {
+    required double maxX,
+    required double maxY,
+  }) {
+    final clampedX = raw.dx.clamp(0.0, maxX > 0 ? maxX : 0.0);
+    final clampedY = raw.dy.clamp(0.0, maxY > 0 ? maxY : 0.0);
+    return Offset(clampedX, clampedY);
+  }
+
+  void _pickHolidayRegion() {
+    showModalBottomSheet(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text(
+                'Government Holidays Region',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+            ),
+            ...HolidayService.supportedRegions.map((region) {
+              return ListTile(
+                leading: Icon(
+                  _holidayRegion == region
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_off,
+                  color: const Color(0xFF2891BF),
+                ),
+                title: Text(region),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  setState(() => _holidayRegion = region);
+                  _saveSelections();
+                },
+              );
+            }),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCalendarMonthBadge(double scale, {bool isExport = false}) {
+    final month = widget.template.month ?? 1;
+    final year = widget.template.year ?? 2027;
+    final shortName = TemplateService.shortMonthNames[month - 1];
+    final isLandscape = widget.template.pageSize.contains('Landscape');
+
+    return Container(
+      width: (isLandscape ? 200 : 135) * scale,
+      padding: EdgeInsets.symmetric(
+        horizontal: 14 * scale,
+        vertical: 12 * scale,
+      ),
+      decoration: BoxDecoration(
+        color: const Color(0xFF25B5A6),
+        borderRadius: BorderRadius.circular(18 * scale),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.14),
+            blurRadius: 6 * scale,
+            offset: Offset(0, 2 * scale),
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            shortName,
+            style: TextStyle(
+              fontSize: 28 * scale,
+              fontWeight: FontWeight.w900,
+              color: Colors.white,
+              letterSpacing: 1.5 * scale,
+              decoration: isExport ? TextDecoration.none : null,
+            ),
+          ),
+          Text(
+            '$year',
+            style: TextStyle(
+              fontSize: 22 * scale,
+              fontWeight: FontWeight.w700,
+              color: Colors.white.withValues(alpha: 0.95),
+              decoration: isExport ? TextDecoration.none : null,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCalendarDateGrid(double scale) {
+    final month = widget.template.month ?? 1;
+    final year = widget.template.year ?? 2027;
+    final isLandscape = widget.template.pageSize.contains('Landscape');
+    final gridWidth = (isLandscape ? 415.0 : 362.0) * scale;
+
+    final daysInMonth = DateTime(year, month + 1, 0).day;
+    final firstDay = DateTime(year, month, 1);
+    final weekdayOffset = firstDay.weekday - 1; // Mon = 0, Sun = 6
+    final holidays = HolidayService.getHolidaysForMonth(
+      year: year,
+      month: month,
+      region: _holidayRegion,
+    );
+    final holidayDays = holidays.map((h) => h.day).toSet();
+
+    const headers = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+    final totalCells = ((weekdayOffset + daysInMonth + 6) ~/ 7) * 7;
+
+    return Container(
+      width: gridWidth,
+      padding: EdgeInsets.all(12 * scale),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.85),
+        borderRadius: BorderRadius.circular(14 * scale),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.08),
+            blurRadius: 6 * scale,
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Weekday headers on top
+          Row(
+            children: List.generate(7, (col) {
+              final isSunday = col == 6;
+              return Expanded(
+                child: Center(
+                  child: Text(
+                    headers[col],
+                    style: TextStyle(
+                      fontSize: 14 * scale,
+                      fontWeight: FontWeight.w800,
+                      color: isSunday
+                          ? const Color(0xFFDC2626)
+                          : const Color(0xFF1F2937),
+                      decoration: TextDecoration.none,
+                    ),
+                  ),
+                ),
+              );
+            }),
+          ),
+          SizedBox(height: 8 * scale),
+          // Day rows
+          ...List.generate(totalCells ~/ 7, (row) {
+            return Padding(
+              padding: EdgeInsets.symmetric(vertical: 4 * scale),
+              child: Row(
+                children: List.generate(7, (col) {
+                  final cellIndex = row * 7 + col;
+                  final dayNum = cellIndex - weekdayOffset + 1;
+                  if (dayNum < 1 || dayNum > daysInMonth) {
+                    return const Expanded(child: SizedBox());
+                  }
+                  final isSunday = col == 6;
+                  final isHoliday = holidayDays.contains(dayNum);
+
+                  return Expanded(
+                    child: Center(
+                      child: Container(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 5 * scale,
+                          vertical: 2 * scale,
+                        ),
+                        decoration: isHoliday
+                            ? BoxDecoration(
+                                color: const Color(0xFFFEE2E2),
+                                borderRadius: BorderRadius.circular(6 * scale),
+                              )
+                            : null,
+                        child: Text(
+                          '$dayNum',
+                          style: TextStyle(
+                            fontSize: 14 * scale,
+                            fontWeight: (isSunday || isHoliday)
+                                ? FontWeight.w800
+                                : FontWeight.w600,
+                            color: (isSunday || isHoliday)
+                                ? const Color(0xFFDC2626)
+                                : const Color(0xFF111827),
+                            decoration: TextDecoration.none,
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                }),
+              ),
+            );
+          }),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCalendarHolidaysBox(double scale) {
+    final month = widget.template.month ?? 1;
+    final year = widget.template.year ?? 2027;
+    final isLandscape = widget.template.pageSize.contains('Landscape');
+    final boxWidth = (isLandscape ? 415.0 : 520.0) * scale;
+    final shortName = TemplateService.shortMonthNames[month - 1];
+
+    final holidays = HolidayService.getHolidaysForMonth(
+      year: year,
+      month: month,
+      region: _holidayRegion,
+    );
+
+    final text = holidays.isEmpty
+        ? 'No public holidays in $shortName $year ($_holidayRegion)'
+        : holidays.map((h) => '${h.day} $shortName: ${h.name}').join('  •  ');
+
+    return Container(
+      width: boxWidth,
+      padding: EdgeInsets.symmetric(
+        horizontal: 12 * scale,
+        vertical: 8 * scale,
+      ),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.88),
+        borderRadius: BorderRadius.circular(10 * scale),
+        border: Border.all(
+          color: const Color(0xFFE5E7EB),
+          width: 1 * scale,
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'GOVT HOLIDAYS: ',
+            style: TextStyle(
+              fontSize: 10.5 * scale,
+              fontWeight: FontWeight.w800,
+              color: const Color(0xFFDC2626),
+              decoration: TextDecoration.none,
+            ),
+          ),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(
+                fontSize: 10.5 * scale,
+                fontWeight: FontWeight.w600,
+                color: const Color(0xFF374151),
+                decoration: TextDecoration.none,
+              ),
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
     );
   }
 

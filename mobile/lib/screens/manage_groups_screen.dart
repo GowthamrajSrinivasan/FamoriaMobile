@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:share_plus/share_plus.dart';
 import '../models/group.dart';
 import '../services/group_service.dart';
+import '../services/invitation_service.dart';
 
 class ManageGroupsScreen extends StatefulWidget {
   const ManageGroupsScreen({super.key});
@@ -23,7 +25,7 @@ class _ManageGroupsScreenState extends State<ManageGroupsScreen> {
           title: const Text('Add New Group', style: TextStyle(fontWeight: FontWeight.bold)),
           content: TextField(
             onChanged: (value) => newGroupName = value,
-            decoration: const InputDecoration(hintText: 'Enter group name (e.g. Close Family, Cousins)'),
+            decoration: const InputDecoration(hintText: "Enter group name"),
             autofocus: true,
           ),
           actions: [
@@ -35,13 +37,9 @@ class _ManageGroupsScreenState extends State<ManageGroupsScreen> {
               onPressed: () async {
                 final trimmedName = newGroupName.trim();
                 if (trimmedName.isNotEmpty && _currentUserId.isNotEmpty) {
-                  Navigator.pop(dialogContext);
-                  await _groupService.createGroup(trimmedName, [_currentUserId]);
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('Group "$trimmedName" created')),
-                    );
-                  }
+                  final navigator = Navigator.of(dialogContext);
+                  await _groupService.createGroup(trimmedName, []);
+                  navigator.pop();
                 }
               },
               style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF2891BF)),
@@ -99,6 +97,28 @@ class _ManageGroupsScreenState extends State<ManageGroupsScreen> {
     );
   }
 
+  Future<void> _inviteToGroup(Group group) async {
+    try {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Generating invitation link...')),
+        );
+      }
+      final link = await InvitationService().generateShareLink(
+        groupId: group.id,
+        familyId: group.familyId.isNotEmpty ? group.familyId : null,
+        domain: 'famoria-app.web.app',
+      );
+      await Share.share('Join ${group.name} on Famoria: $link');
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to create invite: $e'), backgroundColor: Colors.red),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -130,9 +150,7 @@ class _ManageGroupsScreenState extends State<ManageGroupsScreen> {
                   _buildEmptyState()
                 else
                   ...groups.map((group) => _buildGroupCard(group)),
-
                 const SizedBox(height: 32),
-
                 ElevatedButton.icon(
                   onPressed: _addGroup,
                   icon: const Icon(Icons.add),
@@ -159,12 +177,12 @@ class _ManageGroupsScreenState extends State<ManageGroupsScreen> {
       child: Column(
         children: [
           const SizedBox(height: 60),
-          Icon(Icons.group_work_outlined, size: 80, color: Colors.grey.shade300),
+          Icon(Icons.group_outlined, size: 80, color: Colors.grey.shade300),
           const SizedBox(height: 24),
           const Text('No Groups Yet', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
           const SizedBox(height: 12),
           Text(
-            'Create a group to organize your members and albums.',
+            'Create a group under your family to invite specific members.',
             textAlign: TextAlign.center,
             style: TextStyle(color: Colors.grey.shade600),
           ),
@@ -174,7 +192,6 @@ class _ManageGroupsScreenState extends State<ManageGroupsScreen> {
   }
 
   Widget _buildGroupCard(Group group) {
-    final isOwner = group.createdBy == _currentUserId;
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
       padding: const EdgeInsets.all(20),
@@ -219,7 +236,12 @@ class _ManageGroupsScreenState extends State<ManageGroupsScreen> {
               ],
             ),
           ),
-          if (isOwner) ...[
+          if (group.isAdmin(_currentUserId)) ...[
+            IconButton(
+              tooltip: 'Invite to group',
+              onPressed: () => _inviteToGroup(group),
+              icon: const Icon(Icons.share_outlined, color: Color(0xFF2891BF)),
+            ),
             IconButton(
               tooltip: 'Rename',
               onPressed: () => _renameGroup(group),

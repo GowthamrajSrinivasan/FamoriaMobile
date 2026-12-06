@@ -11,6 +11,7 @@ import 'screens/invite_landing_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/main_navigation_screen.dart';
 import 'providers/upload_provider.dart';
+import 'providers/enhancement_provider.dart';
 import 'providers/theme_provider.dart';
 
 void main() async {
@@ -57,6 +58,7 @@ void main() async {
       providers: [
         ChangeNotifierProvider(create: (_) => AuthService()),
         ChangeNotifierProvider(create: (_) => UploadProvider()),
+        ChangeNotifierProvider(create: (_) => EnhancementProvider()),
         ChangeNotifierProvider(create: (_) => ThemeProvider()),
         ChangeNotifierProvider.value(value: DeepLinkManager()),
       ],

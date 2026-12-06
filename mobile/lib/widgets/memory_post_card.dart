@@ -5,6 +5,7 @@ import '../screens/photo_viewer_screen.dart';
 import '../models/memory.dart';
 import '../services/interaction_service.dart';
 import 'comments_sheet.dart';
+import 'reaction_bar.dart';
 
 class MemoryPostCard extends StatefulWidget {
   final Memory memory;
@@ -25,57 +26,49 @@ class _MemoryPostCardState extends State<MemoryPostCard> {
   final InteractionService _interactionService = InteractionService();
   final String _currentUserId = FirebaseAuth.instance.currentUser?.uid ?? '';
 
-  late bool _localIsLiked;
-  late int _localLikesCount;
+  late Map<String, String> _localReactions;
 
   @override
   void initState() {
     super.initState();
-    _localIsLiked = widget.memory.likes.contains(_currentUserId);
-    _localLikesCount = widget.memory.likes.length;
+    _localReactions = Map<String, String>.from(widget.memory.effectiveReactions);
   }
 
   @override
   void didUpdateWidget(MemoryPostCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.memory.likes != widget.memory.likes) {
-      _localIsLiked = widget.memory.likes.contains(_currentUserId);
-      _localLikesCount = widget.memory.likes.length;
+    if (oldWidget.memory.reactions != widget.memory.reactions ||
+        oldWidget.memory.likes != widget.memory.likes) {
+      _localReactions = Map<String, String>.from(widget.memory.effectiveReactions);
     }
   }
 
-  void _toggleLike() async {
-    final originalIsLiked = _localIsLiked;
-    
+  void _setReaction(String? reaction) async {
+    if (_currentUserId.isEmpty) return;
+    final previous = Map<String, String>.from(_localReactions);
+
     // Optimistic Update
     setState(() {
-      if (_localIsLiked) {
-        _localIsLiked = false;
-        _localLikesCount--;
+      if (reaction == null || reaction.isEmpty) {
+        _localReactions.remove(_currentUserId);
       } else {
-        _localIsLiked = true;
-        _localLikesCount++;
+        _localReactions[_currentUserId] = reaction;
       }
     });
 
     try {
-      await _interactionService.toggleLike(
+      await _interactionService.setReaction(
         memoryId: widget.memory.id,
         postOwnerId: widget.memory.authorId,
-        isCurrentlyLiked: originalIsLiked,
+        reaction: reaction,
       );
     } catch (e) {
-      // Revert on failure
+      if (!mounted) return;
       setState(() {
-        _localIsLiked = originalIsLiked;
-        if (originalIsLiked) {
-          _localLikesCount++;
-        } else {
-          _localLikesCount--;
-        }
+        _localReactions = previous;
       });
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed to update like: $e')),
+        SnackBar(content: Text('Failed to update reaction: $e')),
       );
     }
   }
@@ -189,50 +182,12 @@ class _MemoryPostCardState extends State<MemoryPostCard> {
         const SizedBox(height: 12),
         
         // Interaction Row
-        Row(
-          children: [
-            GestureDetector(
-              onTap: _toggleLike,
-              child: Row(
-                children: [
-                   Icon(
-                    _localIsLiked ? Icons.favorite : Icons.favorite_border,
-                    color: _localIsLiked ? const Color(0xFF2891BF) : Colors.grey.shade600,
-                    size: 24,
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    '$_localLikesCount',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: Colors.grey.shade700,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 20),
-            GestureDetector(
-              onTap: _showComments,
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.chat_bubble_outline,
-                    color: Colors.grey.shade600,
-                    size: 22,
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    '${widget.memory.commentsCount}',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: Colors.grey.shade700,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+        ReactionBar(
+          reactions: _localReactions,
+          currentUserId: _currentUserId,
+          commentsCount: widget.memory.commentsCount,
+          onReactionChanged: _setReaction,
+          onCommentsTap: _showComments,
         ),
 
         const SizedBox(height: 12),

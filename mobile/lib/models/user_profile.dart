@@ -18,9 +18,11 @@ class UserProfile {
     this.familyGroupId,
     this.currentFamilyId,
     this.familyIds = const [],
+    this.groupIds = const [],
   });
 
   final List<String> familyIds;
+  final List<String> groupIds;
 
   /// Returns the active family ID, preferring `currentFamilyId`, then
   /// `familyGroupId`, then the first entry in `familyIds`.
@@ -77,6 +79,7 @@ class UserProfile {
       familyGroupId: map['familyGroupId'],
       currentFamilyId: map['currentFamilyId'],
       familyIds: families,
+      groupIds: map['groups'] != null ? List<String>.from(map['groups']) : const [],
     );
   }
 }

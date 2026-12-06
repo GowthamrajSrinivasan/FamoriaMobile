@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import '../models/comment.dart';
+import '../models/reaction_catalog.dart';
 import 'notification_service.dart';
 import 'encryption_service.dart';
 import 'user_service.dart';
@@ -49,6 +50,41 @@ class InteractionService {
         type: 'like',
         photoId: memoryId,
         message: 'liked your memory',
+      );
+    }
+  }
+
+  Future<void> setReaction({
+    required String memoryId,
+    required String postOwnerId,
+    required String? reaction,
+  }) async {
+    final user = _auth.currentUser;
+    if (user == null) throw Exception('User must be logged in');
+
+    final docRef = _firestore.collection('posts').doc(memoryId);
+
+    if (reaction == null || reaction.isEmpty) {
+      await docRef.update({
+        'reactions.${user.uid}': FieldValue.delete(),
+        'likes': FieldValue.arrayRemove([user.uid]),
+      });
+    } else {
+      final updates = <String, dynamic>{
+        'reactions.${user.uid}': reaction,
+      };
+      if (reaction == '❤️') {
+        updates['likes'] = FieldValue.arrayUnion([user.uid]);
+      } else {
+        updates['likes'] = FieldValue.arrayRemove([user.uid]);
+      }
+      await docRef.update(updates);
+
+      await _notificationService.sendNotification(
+        recipientId: postOwnerId,
+        type: 'like',
+        photoId: memoryId,
+        message: 'reacted ${ReactionCatalog.displayLabel(reaction)} to your memory',
       );
     }
   }

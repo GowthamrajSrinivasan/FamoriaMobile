@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/upload_provider.dart';
+import '../providers/enhancement_provider.dart';
 
 class UploadProgressWidget extends StatefulWidget {
   const UploadProgressWidget({super.key});
@@ -15,9 +16,38 @@ class _UploadProgressWidgetState extends State<UploadProgressWidget> {
 
   @override
   Widget build(BuildContext context) {
-    return Consumer<UploadProvider>(
-      builder: (context, provider, child) {
-        if (!provider.isUploading) return const SizedBox.shrink();
+    return Consumer2<UploadProvider, EnhancementProvider>(
+      builder: (context, uploadProvider, enhancementProvider, child) {
+        final bool isUploading = uploadProvider.isUploading;
+        final bool isEnhancing = enhancementProvider.isProcessing;
+        if (!isUploading && !isEnhancing) return const SizedBox.shrink();
+
+        final bool showUpload = isUploading;
+        final String headerText = showUpload
+            ? (uploadProvider.pendingTasks > 0
+                ? 'Wait: ${uploadProvider.pendingTasks + 1} tasks'
+                : 'Processing...')
+            : 'Enhancing Photo...';
+        final String? thumbnailPath = showUpload
+            ? uploadProvider.currentThumbnailPath
+            : enhancementProvider.originalImage?.path;
+        final String taskTitle = showUpload
+            ? uploadProvider.currentTaskTitle
+            : 'AI Magic Enhance';
+        final double progress = showUpload
+            ? uploadProvider.progress
+            : enhancementProvider.progress;
+        final String statusMessage = showUpload
+            ? uploadProvider.statusMessage
+            : enhancementProvider.progressMessage;
+        final IconData headerIcon = showUpload
+            ? Icons.cloud_upload_outlined
+            : Icons.auto_fix_high;
+        final IconData statusIcon = showUpload
+            ? (uploadProvider.currentTaskTitle.contains('Album')
+                ? Icons.folder_open
+                : Icons.camera_alt)
+            : Icons.auto_fix_high;
 
         return AnimatedPositioned(
           duration: const Duration(milliseconds: 300),
@@ -45,12 +75,10 @@ class _UploadProgressWidgetState extends State<UploadProgressWidget> {
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.cloud_upload_outlined, color: Colors.white, size: 20),
+                      Icon(headerIcon, color: Colors.white, size: 20),
                       const SizedBox(width: 10),
                       Text(
-                        provider.pendingTasks > 0 
-                          ? 'Wait: ${provider.pendingTasks + 1} tasks' 
-                          : 'Processing...',
+                        headerText,
                         style: const TextStyle(
                           color: Colors.white,
                           fontWeight: FontWeight.w800,
@@ -86,11 +114,11 @@ class _UploadProgressWidgetState extends State<UploadProgressWidget> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         // Thumbnail
-                        if (provider.currentThumbnailPath != null)
+                        if (thumbnailPath != null)
                           ClipRRect(
                             borderRadius: BorderRadius.circular(8),
                             child: Image.file(
-                              File(provider.currentThumbnailPath!),
+                              File(thumbnailPath),
                               width: 48,
                               height: 48,
                               fit: BoxFit.cover,
@@ -117,7 +145,7 @@ class _UploadProgressWidgetState extends State<UploadProgressWidget> {
                                 children: [
                                   Expanded(
                                     child: Text(
-                                      provider.currentTaskTitle,
+                                      taskTitle,
                                       style: TextStyle(
                                         fontWeight: FontWeight.w700,
                                         fontSize: 14,
@@ -129,7 +157,7 @@ class _UploadProgressWidgetState extends State<UploadProgressWidget> {
                                   ),
                                   const SizedBox(width: 4),
                                   Text(
-                                    '${(provider.progress * 100).toInt()}%',
+                                    '${(progress * 100).toInt()}%',
                                     style: TextStyle(
                                       color: Colors.grey.shade600,
                                       fontSize: 13,
@@ -144,7 +172,7 @@ class _UploadProgressWidgetState extends State<UploadProgressWidget> {
                               ClipRRect(
                                 borderRadius: BorderRadius.circular(4),
                                 child: LinearProgressIndicator(
-                                  value: provider.progress,
+                                  value: progress > 0 ? progress : null,
                                   backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest,
                                   valueColor: AlwaysStoppedAnimation<Color>(Theme.of(context).primaryColor),
                                   minHeight: 6,
@@ -156,19 +184,21 @@ class _UploadProgressWidgetState extends State<UploadProgressWidget> {
                               Row(
                                 children: [
                                   Icon(
-                                    provider.currentTaskTitle.contains('Album') 
-                                      ? Icons.folder_open 
-                                      : Icons.camera_alt, 
+                                    statusIcon, 
                                     size: 12, 
                                     color: Colors.grey
                                   ),
                                   const SizedBox(width: 4),
-                                  Text(
-                                    provider.statusMessage,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: Colors.grey.shade600,
-                                      fontWeight: FontWeight.w500,
+                                  Expanded(
+                                    child: Text(
+                                      statusMessage,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: Colors.grey.shade600,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
                                     ),
                                   ),
                                 ],

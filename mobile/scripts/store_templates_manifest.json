@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "updatedAt": "2026-12-05T22:13:00Z",
+  "previews": {
+    "calendar_split_aug_2026": "store_templates/backgrounds/landscape/bg_001_thumb.png",
+    "calendar_jan_2026": "store_templates/backgrounds/portrait/bg_001_thumb.png",
+    "calendar_feb_2026": "store_templates/backgrounds/portrait/bg_002_thumb.png",
+    "collage_2x2": "store_templates/backgrounds/portrait/bg_003_thumb.png",
+    "collage_3": "store_templates/backgrounds/portrait/bg_004_thumb.png",
+    "collage_4_strips": "store_templates/backgrounds/portrait/bg_005_thumb.png",
+    "collage_land_2": "store_templates/backgrounds/landscape/bg_002_thumb.png",
+    "collage_land_3_cols": "store_templates/backgrounds/landscape/bg_003_thumb.png",
+    "collage_land_4_grid": "store_templates/backgrounds/landscape/bg_004_thumb.png",
+    "collage_land_main_side": "store_templates/backgrounds/landscape/bg_005_thumb.png"
+  },
+  "backgrounds": [
+    {
+      "id": "bg_portrait_001",
+      "name": "Warm Ivory Parchment",
+      "description": "Warm ivory watercolor parchment background",
+      "orientation": "portrait",
+      "storagePath": "store_templates/backgrounds/portrait/bg_001.png",
+      "thumbPath": "store_templates/backgrounds/portrait/bg_001_thumb.png"
+    },
+    {
+      "id": "bg_portrait_002",
+      "name": "Watercolor Eucalyptus",
+      "description": "Watercolor eucalyptus border on linen",
+      "orientation": "portrait",
+      "storagePath": "store_templates/backgrounds/portrait/bg_002.png",
+      "thumbPath": "store_templates/backgrounds/portrait/bg_002_thumb.png"
+    },
+    {
+      "id": "bg_portrait_003",
+      "name": "Blush & Terracotta Minimal",
+      "description": "Minimalist blush and terracotta watercolor",
+      "orientation": "portrait",
+      "storagePath": "store_templates/backgrounds/portrait/bg_003.png",
+      "thumbPath": "store_templates/backgrounds/portrait/bg_003_thumb.png"
+    },
+    {
+      "id": "bg_portrait_004",
+      "name": "Midnight Indigo & Gold",
+      "description": "Midnight indigo with golden dust",
+      "orientation": "portrait",
+      "storagePath": "store_templates/backgrounds/portrait/bg_004.png",
+      "thumbPath": "store_templates/backgrounds/portrait/bg_004_thumb.png"
+    },
+    {
+      "id": "bg_portrait_005",
+      "name": "Pressed Wildflowers",
+      "description": "Pressed wildflower border stationery",
+      "orientation": "portrait",
+      "storagePath": "store_templates/backgrounds/portrait/bg_005.png",
+      "thumbPath": "store_templates/backgrounds/portrait/bg_005_thumb.png"
+    },
+    {
+      "id": "bg_landscape_001",
+      "name": "Peach & Golden Sunset",
+      "description": "Peach and golden sunset watercolor washes",
+      "orientation": "landscape",
+      "storagePath": "store_templates/backgrounds/landscape/bg_001.png",
+      "thumbPath": "store_templates/backgrounds/landscape/bg_001_thumb.png"
+    },
+    {
+      "id": "bg_landscape_002",
+      "name": "Coastal Mist",
+      "description": "Minimalist coastal watercolor washes",
+      "orientation": "landscape",
+      "storagePath": "store_templates/backgrounds/landscape/bg_002.png",
+      "thumbPath": "store_templates/backgrounds/landscape/bg_002_thumb.png"
+    },
+    {
+      "id": "bg_landscape_003",
+      "name": "Linen Botanical Corners",
+      "description": "Minimalist linen botanical corners",
+      "orientation": "landscape",
+      "storagePath": "store_templates/backgrounds/landscape/bg_003.png",
+      "thumbPath": "store_templates/backgrounds/landscape/bg_003_thumb.png"
+    },
+    {
+      "id": "bg_landscape_004",
+      "name": "Warm Terracotta Hills",
+      "description": "Warm terracotta watercolor hills",
+      "orientation": "landscape",
+      "storagePath": "store_templates/backgrounds/landscape/bg_004.png",
+      "thumbPath": "store_templates/backgrounds/landscape/bg_004_thumb.png"
+    },
+    {
+      "id": "bg_landscape_005",
+      "name": "Lavender & Periwinkle",
+      "description": "Lavender periwinkle watercolor washes",
+      "orientation": "landscape",
+      "storagePath": "store_templates/backgrounds/landscape/bg_005.png",
+      "thumbPath": "store_templates/backgrounds/landscape/bg_005_thumb.png"
+    },
+    {
+      "id": "bg_landscape_006",
+      "name": "Double-Line Cream Frame",
+      "description": "Elegant double-line cream paper frame",
+      "orientation": "landscape",
+      "storagePath": "store_templates/backgrounds/landscape/bg_006.png",
+      "thumbPath": "store_templates/backgrounds/landscape/bg_006_thumb.png"
+    }
+  ],
+  "dateStyles": [],
+  "photos": []
+}

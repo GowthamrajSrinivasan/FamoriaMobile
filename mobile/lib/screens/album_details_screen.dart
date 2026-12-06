@@ -6,6 +6,7 @@ import '../services/memory_service.dart';
 import '../widgets/create_album_modal.dart';
 import '../widgets/decrypted_image.dart';
 import '../widgets/comments_sheet.dart';
+import '../widgets/reaction_bar.dart';
 import '../services/decryption_manager.dart';
 import '../services/interaction_service.dart';
 
@@ -295,7 +296,6 @@ class _AlbumDetailsScreenState extends State<AlbumDetailsScreen> {
         initialData: memory,
         builder: (context, snapshot) {
           final liveMemory = snapshot.data ?? memory;
-          final isLiked = liveMemory.likes.contains(currentUserId);
 
           return Container(
             padding: const EdgeInsets.fromLTRB(20, 40, 20, 40),
@@ -326,35 +326,14 @@ class _AlbumDetailsScreenState extends State<AlbumDetailsScreen> {
                   ],
                 ),
                 const SizedBox(height: 20),
-                Row(
-                  children: [
-                    GestureDetector(
-                      onTap: () => _toggleLike(liveMemory, isLiked),
-                      child: Row(
-                        children: [
-                          Icon(
-                            isLiked ? Icons.favorite : Icons.favorite_border,
-                            color: isLiked ? const Color(0xFF2891BF) : Colors.white,
-                          ),
-                          const SizedBox(width: 8),
-                          Text('${liveMemory.likes.length}', style: const TextStyle(color: Colors.white)),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 24),
-                    GestureDetector(
-                      onTap: () => _showComments(liveMemory),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.chat_bubble_outline, color: Colors.white),
-                          const SizedBox(width: 8),
-                          Text('${liveMemory.commentsCount}', style: const TextStyle(color: Colors.white)),
-                        ],
-                      ),
-                    ),
-                    const Spacer(),
-                    const Icon(Icons.share_outlined, color: Colors.white),
-                  ],
+                ReactionBar(
+                  reactions: liveMemory.effectiveReactions,
+                  currentUserId: currentUserId,
+                  commentsCount: liveMemory.commentsCount,
+                  isDarkOverlay: true,
+                  onReactionChanged: (reaction) => _setReaction(liveMemory, reaction),
+                  onCommentsTap: () => _showComments(liveMemory),
+                  trailing: const Icon(Icons.share_outlined, color: Colors.white),
                 ),
               ],
             ),
@@ -364,17 +343,17 @@ class _AlbumDetailsScreenState extends State<AlbumDetailsScreen> {
     );
   }
 
-  Future<void> _toggleLike(Memory memory, bool isCurrentlyLiked) async {
+  Future<void> _setReaction(Memory memory, String? reaction) async {
     try {
-      await _interactionService.toggleLike(
+      await _interactionService.setReaction(
         memoryId: memory.id,
         postOwnerId: memory.authorId,
-        isCurrentlyLiked: isCurrentlyLiked,
+        reaction: reaction,
       );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed to update like: $e')),
+        SnackBar(content: Text('Failed to update reaction: $e')),
       );
     }
   }

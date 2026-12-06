@@ -40,6 +40,36 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
     final now = DateTime.now();
     _selectedYear = now.year;
     _tabController = TabController(length: 12, vsync: this, initialIndex: now.month - 1);
+    _jumpToLatestIfCurrentEmpty();
+  }
+
+  @override
+  void didUpdateWidget(TimelineView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.memories != widget.memories) {
+      _jumpToLatestIfCurrentEmpty();
+    }
+  }
+
+  void _jumpToLatestIfCurrentEmpty() {
+    final currentMonth = _tabController.index + 1;
+    if (_getPhotosFor(_selectedYear, currentMonth).isNotEmpty) return;
+
+    DateTime? latestDate;
+    for (final m in widget.memories) {
+      if (m.photoUrls.isEmpty) continue;
+      final d = _parseDate(m);
+      if (latestDate == null || d.isAfter(latestDate)) {
+        latestDate = d;
+      }
+    }
+
+    if (latestDate != null) {
+      _selectedYear = latestDate.year;
+      if (_tabController.index != latestDate.month - 1) {
+        _tabController.animateTo(latestDate.month - 1);
+      }
+    }
   }
 
   @override
@@ -94,7 +124,8 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
   @override
   Widget build(BuildContext context) {
     final currentYear = DateTime.now().year;
-    final years = List.generate(currentYear - _startYear + 1, (index) => currentYear - index);
+    final maxYear = _selectedYear > currentYear ? _selectedYear : currentYear;
+    final years = List.generate(maxYear - _startYear + 1, (index) => maxYear - index);
 
     return Column(
       children: [

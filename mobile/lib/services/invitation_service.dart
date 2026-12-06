@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import '../models/family.dart';
+import '../models/group.dart';
 import '../models/invitation.dart';
 import 'encryption_service.dart';
 import 'pending_invite_storage.dart';
@@ -12,23 +13,62 @@ class InvitationService {
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final EncryptionService _encryptionService = EncryptionService();
 
-  // Create a new invitation link (admin-only)
+  /// Creates a new invitation token.
+  /// Prefer [groupId] (group-level invite with parent family metadata).
   Future<String> createInvitation({
-    required String familyId,
     String? groupId,
-    String? email, // Optional specific email
+    String? familyId,
+    String? email,
   }) async {
     final user = _auth.currentUser;
     if (user == null) throw Exception('User must be logged in');
 
-    // Verify family exists and user is an admin
-    final familyDoc = await _firestore.collection('families').doc(familyId).get();
-    if (!familyDoc.exists || familyDoc.data() == null) {
-      throw Exception('Family not found');
+    String resolvedFamilyId = familyId ?? '';
+    String resolvedFamilyName = '';
+    String? resolvedGroupId =
+        (groupId != null && groupId.isNotEmpty) ? groupId : null;
+    String resolvedGroupName = '';
+
+    if (resolvedGroupId != null) {
+      final groupDoc =
+          await _firestore.collection('groups').doc(resolvedGroupId).get();
+      if (!groupDoc.exists || groupDoc.data() == null) {
+        throw Exception('Group not found');
+      }
+      final group = Group.fromMap(groupDoc.id, groupDoc.data()!);
+      if (!group.isAdmin(user.uid)) {
+        throw Exception('Only group admins can create invitations');
+      }
+      resolvedGroupName = group.name;
+      if (resolvedFamilyId.isEmpty && group.familyId.isNotEmpty) {
+        resolvedFamilyId = group.familyId;
+      }
+    } else if (resolvedFamilyId.isNotEmpty) {
+      final familyDoc =
+          await _firestore.collection('families').doc(resolvedFamilyId).get();
+      if (!familyDoc.exists || familyDoc.data() == null) {
+        throw Exception('Family not found');
+      }
+      final family = Family.fromMap(familyDoc.id, familyDoc.data()!);
+      if (!family.isAdmin(user.uid)) {
+        throw Exception('Only family admins can create invitations');
+      }
+      resolvedFamilyName = family.name;
+    } else {
+      throw Exception('A groupId or familyId is required to create an invite');
     }
-    final family = Family.fromMap(familyDoc.id, familyDoc.data()!);
-    if (!family.isAdmin(user.uid)) {
-      throw Exception('Only family admins can create invitations');
+
+    if (resolvedFamilyName.isEmpty && resolvedFamilyId.isNotEmpty) {
+      try {
+        final familyDoc =
+            await _firestore.collection('families').doc(resolvedFamilyId).get();
+        if (familyDoc.exists && familyDoc.data() != null) {
+          resolvedFamilyName =
+              (familyDoc.data()!['name'] as String?) ?? '';
+        }
+      } catch (_) {
+        // Parent family metadata lookup is best-effort
+      }
     }
 
     // Resolve inviter display name for the invite preview panel
@@ -41,20 +81,18 @@ class InvitationService {
       inviterName = user.email?.split('@').first ?? 'A family member';
     }
 
-    // Generate a new document reference to get the ID (Token)
     final docRef = _firestore.collection('invitations').doc();
     final token = docRef.id;
-
-    final expirationDays = 7;
-    final expiresAt = DateTime.now().add(Duration(days: expirationDays));
+    final expiresAt = DateTime.now().add(const Duration(days: 7));
 
     final invitation = Invitation(
       id: token,
       invitedBy: user.uid,
       inviterName: inviterName,
-      familyId: familyId,
-      familyName: family.name,
-      groupId: groupId,
+      familyId: resolvedFamilyId,
+      familyName: resolvedFamilyName,
+      groupId: resolvedGroupId,
+      groupName: resolvedGroupName,
       email: email ?? 'whatsapp-share',
       status: 'pending',
       createdAt: DateTime.now(),
@@ -62,52 +100,66 @@ class InvitationService {
     );
 
     await docRef.set(invitation.toMap());
-    debugPrint('Created Invitation: $token for family: $familyId');
+    debugPrint(
+      'Created Invitation: $token for group: $resolvedGroupId (family: $resolvedFamilyId)',
+    );
 
     return token;
   }
 
-  // Generate the full shareable URL
+  /// Generates a full shareable URL scoped to [groupId] (or legacy [familyId]).
   Future<String> generateShareLink({
-    required String familyId,
     String? groupId,
+    String? familyId,
     required String domain, // e.g., famoria-app.web.app
   }) async {
-    // 1. Create Invitation
-    final token = await createInvitation(familyId: familyId, groupId: groupId);
+    final token = await createInvitation(groupId: groupId, familyId: familyId);
 
-    // 2. Get Family Master Key
-    final fmk = await _encryptionService.getFMK(familyId);
-    if (fmk == null) {
-      throw Exception('Family Master Key not found for family: $familyId');
+    final hasGroup = groupId != null && groupId.isNotEmpty;
+    final keyScopeId = hasGroup ? groupId : (familyId ?? '');
+    if (keyScopeId.isEmpty) {
+      throw Exception('Missing groupId or familyId for encryption key');
     }
-    final keyBase64 = base64UrlEncode(fmk);
 
-    // 3. Construct URL
-    // Format: https://<domain>/join?t=<TOKEN>&f=<FAMILY_ID>[&g=<GROUP_ID>]#k=<KEY>
+    var masterKey = await _encryptionService.getFMK(keyScopeId);
+    if (masterKey == null && hasGroup) {
+      // Auto-provision a group master key if this group was created before GMK support
+      masterKey = await _encryptionService.generateFMK();
+      await _encryptionService.saveFMK(groupId, masterKey);
+    }
+    if (masterKey == null) {
+      throw Exception('Master Key not found for: $keyScopeId');
+    }
+
+    final keyBase64 = base64UrlEncode(masterKey);
+
+    // Format: https://<domain>/join?t=<TOKEN>&g=<GROUP_ID>[&f=<FAMILY_ID>]#k=<KEY>
     final queryParams = <String, String>{
       't': token,
-      'f': familyId,
-      if (groupId != null && groupId.isNotEmpty) 'g': groupId,
+      if (hasGroup) 'g': groupId,
+      if (familyId != null && familyId.isNotEmpty) 'f': familyId,
     };
-    final uri = Uri.https(domain, '/join', queryParams); // key is NOT in query params
-
-    // Append key as fragment
+    final uri = Uri.https(domain, '/join', queryParams);
     return '${uri.toString()}#k=$keyBase64';
   }
 
   // Validate an invitation token
   Future<Invitation> validateInvitation(String token) async {
     final doc = await _firestore.collection('invitations').doc(token).get();
-    
+
     if (!doc.exists) {
       throw Exception('Invitation not found');
     }
 
     final invitation = Invitation.fromMap(doc.id, doc.data()!);
 
+    if (invitation.status == 'accepted' || invitation.acceptedBy != null) {
+      throw Exception('This invitation has already been used by another person.');
+    }
     if (invitation.status != 'pending') {
-      throw Exception('Invitation is no longer valid (Status: ${invitation.status})');
+      throw Exception(
+        'Invitation is no longer valid (Status: ${invitation.status})',
+      );
     }
 
     if (invitation.expiresAt.isBefore(DateTime.now())) {
@@ -117,68 +169,130 @@ class InvitationService {
     return invitation;
   }
 
-  // Accept an invitation
+  // Accept an invitation atomically so only one person can ever join per invite
   Future<void> acceptInvitation({
     required String token,
     required String keyBase64,
-    required String familyId,
+    String? familyId,
     String? groupId,
   }) async {
     final user = _auth.currentUser;
-    if (user == null) throw Exception('User must be logged in to accept invitation');
-
-    // 1. Validate again to be sure
-    final invitation = await validateInvitation(token);
-    if (invitation.familyId != familyId) {
-      throw Exception('Invitation family ID mismatch');
-    }
-    if (invitation.invitedBy == user.uid) {
-      throw Exception('You cannot accept your own invitation');
+    if (user == null) {
+      throw Exception('User must be logged in to accept invitation');
     }
 
-    // 2. Save the Family Master Key securely (supports standard & URL-safe base64)
+    // 1. Atomically claim the invitation in a transaction (single-use guarantee)
+    final inviteRef = _firestore.collection('invitations').doc(token);
+    final invitation = await _firestore.runTransaction<Invitation>((tx) async {
+      final doc = await tx.get(inviteRef);
+      if (!doc.exists || doc.data() == null) {
+        throw Exception('Invitation not found');
+      }
+
+      final inv = Invitation.fromMap(doc.id, doc.data()!);
+
+      if (inv.status == 'accepted' || inv.acceptedBy != null) {
+        throw Exception(
+          'This invitation has already been used by another person.',
+        );
+      }
+      if (inv.status != 'pending') {
+        throw Exception(
+          'Invitation is no longer valid (Status: ${inv.status})',
+        );
+      }
+      if (inv.expiresAt.isBefore(DateTime.now())) {
+        throw Exception('Invitation has expired');
+      }
+      if (inv.invitedBy == user.uid) {
+        throw Exception('You cannot accept your own invitation');
+      }
+
+      final checkGroupId =
+          (groupId != null && groupId.isNotEmpty) ? groupId : inv.groupId;
+      final checkFamilyId =
+          (familyId != null && familyId.isNotEmpty) ? familyId : inv.familyId;
+
+      if (checkGroupId != null &&
+          checkGroupId.isNotEmpty &&
+          inv.groupId != null &&
+          inv.groupId!.isNotEmpty &&
+          inv.groupId != checkGroupId) {
+        throw Exception('Invitation group ID mismatch');
+      }
+      if (checkFamilyId.isNotEmpty &&
+          inv.familyId.isNotEmpty &&
+          inv.familyId != checkFamilyId) {
+        throw Exception('Invitation family ID mismatch');
+      }
+
+      tx.update(inviteRef, {
+        'status': 'accepted',
+        'acceptedBy': user.uid,
+        'acceptedAt': FieldValue.serverTimestamp(),
+      });
+
+      return inv;
+    });
+
+    final targetGroupId = (groupId != null && groupId.isNotEmpty)
+        ? groupId
+        : invitation.groupId;
+    final targetFamilyId = (familyId != null && familyId.isNotEmpty)
+        ? familyId
+        : invitation.familyId;
+
+    // 2. Save the Master Key securely (scoped to group when group-level, or family)
     final normalizedKey = keyBase64
         .trim()
         .replaceAll(' ', '+')
         .replaceAll('-', '+')
         .replaceAll('_', '/');
-    final fmk = base64Decode(base64.normalize(normalizedKey));
-    await _encryptionService.saveFMK(familyId, fmk);
-
-    // 3. Mark Invitation as Accepted
-    await _firestore.collection('invitations').doc(token).update({
-      'status': 'accepted',
-      'acceptedBy': user.uid,
-      'acceptedAt': FieldValue.serverTimestamp(),
-    });
-
-    // 4. Update User Profile
-    await _firestore.collection('users').doc(user.uid).set({
-      'families': FieldValue.arrayUnion([familyId]),
-      'currentFamilyId': familyId, // Switch to joined family
-    }, SetOptions(merge: true));
-
-    // 5. Add user to family members list (using Map format)
-    await _firestore.collection('families').doc(familyId).update({
-      'members.${user.uid}': 'member',
-      'memberIds': FieldValue.arrayUnion([user.uid])
-    });
-
-    // 6. If the invite targets a specific group, add user to that group as well
-    final targetGroupId = (groupId != null && groupId.isNotEmpty)
-        ? groupId
-        : invitation.groupId;
+    final keyBytes = base64Decode(base64.normalize(normalizedKey));
     if (targetGroupId != null && targetGroupId.isNotEmpty) {
+      await _encryptionService.saveFMK(targetGroupId, keyBytes);
+    } else if (targetFamilyId.isNotEmpty) {
+      await _encryptionService.saveFMK(targetFamilyId, keyBytes);
+    }
+
+    // 3. Add user to the specific invited group
+    if (targetGroupId != null && targetGroupId.isNotEmpty) {
+      await _firestore.collection('groups').doc(targetGroupId).update({
+        'members': FieldValue.arrayUnion([user.uid]),
+      });
+    }
+
+    // 4. Register user in parent family member directory metadata (if present)
+    if (targetFamilyId.isNotEmpty) {
       try {
-        await _firestore.collection('groups').doc(targetGroupId).update({
-          'members': FieldValue.arrayUnion([user.uid]),
+        await _firestore.collection('families').doc(targetFamilyId).update({
+          'members.${user.uid}': 'member',
+          'memberIds': FieldValue.arrayUnion([user.uid]),
         });
       } catch (e) {
-        debugPrint('Optional group join skipped for $targetGroupId: $e');
+        debugPrint('Parent family metadata update skipped for $targetFamilyId: $e');
       }
     }
 
-    debugPrint('Accepted invitation $token for family $familyId');
+    // 5. Update User Profile
+    final userUpdates = <String, dynamic>{
+      if (targetGroupId != null && targetGroupId.isNotEmpty)
+        'groups': FieldValue.arrayUnion([targetGroupId]),
+      if (targetFamilyId.isNotEmpty) ...{
+        'families': FieldValue.arrayUnion([targetFamilyId]),
+        'currentFamilyId': targetFamilyId,
+      },
+    };
+    if (userUpdates.isNotEmpty) {
+      await _firestore
+          .collection('users')
+          .doc(user.uid)
+          .set(userUpdates, SetOptions(merge: true));
+    }
+
+    debugPrint(
+      'Accepted invitation $token for group=$targetGroupId family=$targetFamilyId',
+    );
   }
 
   // Parse and handle a deep link URL

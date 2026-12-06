@@ -1,110 +1,123 @@
 import '../models/template_model.dart';
 
 class TemplateService {
-  // Mock data for now, would eventually load from JSON assets or API
-  
-  static List<Template> getTemplates(TemplateType type) {
+  static const List<String> monthNames = [
+    'January',
+    'February',
+    'March',
+    'April',
+    'May',
+    'June',
+    'July',
+    'August',
+    'September',
+    'October',
+    'November',
+    'December',
+  ];
+
+  static const List<String> shortMonthNames = [
+    'JAN',
+    'FEB',
+    'MAR',
+    'APR',
+    'MAY',
+    'JUN',
+    'JUL',
+    'AUG',
+    'SEP',
+    'OCT',
+    'NOV',
+    'DEC',
+  ];
+
+  static List<Template> getTemplates(TemplateType type, {int year = 2027}) {
     if (type == TemplateType.calendar) {
-      return _getCalendarTemplates();
+      return _getCalendarTemplates(year: year);
     } else {
       return _getCollageTemplates();
     }
   }
 
-  static List<Template> _getCalendarTemplates() {
-    return [
-      Template(
-        id: 'calendar_split_aug_2026',
-        name: 'Split Landscape (Aug 2026)',
-        type: TemplateType.calendar,
-        pageSize: 'A4_Landscape', // 842 x 595
-        dpi: 300,
-        backgroundAsset: 'assets/images/calendar_bg_landscape.png', 
-        month: 8,
-        year: 2026,
-        slots: [
-          TemplateSlot(
-            id: 'photo_left',
-            x: 0,
-            y: 0,
-            width: 350, // Approx 40% of width
-            height: 595, // Full height
-            shape: SlotShape.rect,
-          ),
-        ],
-        texts: [
-          TemplateText(
-            id: 'month_title',
-            x: 600, // Center of right side approx
-            y: 100,
-            fontSize: 40,
-            font: 'Serif',
-            align: 'center',
-            defaultValue: 'AUGUST',
-          ),
-        ],
-      ),
-      Template(
-        id: 'calendar_jan_2026',
-        name: 'January 2026 (Portrait)',
-        type: TemplateType.calendar,
-        pageSize: 'A4',
-        dpi: 300,
-        backgroundAsset: 'assets/images/calendar_bg_1.png', 
-        month: 1,
-        year: 2026,
-        slots: [
-          TemplateSlot(
-            id: 'cover_photo',
-            x: 40,
-            y: 100,
-            width: 515,
-            height: 400,
-            shape: SlotShape.rect,
-          ),
-        ],
-        texts: [
-          TemplateText(
-            id: 'month_title',
-            x: 297.5, 
-            y: 40,
-            fontSize: 32,
-            font: 'Serif',
-            align: 'center',
-            defaultValue: 'January 2026',
-          ),
-        ],
-      ),
-      Template(
-        id: 'calendar_feb_2026',
-        name: 'February 2026',
-        type: TemplateType.calendar,
-        pageSize: 'A4',
-        dpi: 300,
-        backgroundAsset: 'assets/images/calendar_bg_2.png', // Placeholder
-        slots: [
-             TemplateSlot(
-            id: 'cover_photo',
-            x: 40,
-            y: 100,
-            width: 515,
-            height: 400,
-            shape: SlotShape.rect,
-          ),
-        ],
-        texts: [
-          TemplateText(
-            id: 'month_title',
-            x: 297.5,
-            y: 40,
-            fontSize: 32,
-            font: 'Serif',
-            align: 'center',
-            defaultValue: 'February 2026',
-          ),
-        ],
-      ),
-    ];
+  static List<Template> _getCalendarTemplates({int year = 2027}) {
+    final List<Template> templates = [];
+
+    for (int month = 1; month <= 12; month++) {
+      final monthName = monthNames[month - 1];
+      final shortName = shortMonthNames[month - 1];
+
+      // Portrait A4 (595 x 842)
+      templates.add(
+        Template(
+          id: 'calendar_portrait_${year}_$month',
+          name: '$monthName $year',
+          type: TemplateType.calendar,
+          pageSize: 'A4',
+          dpi: 300,
+          backgroundAsset: 'assets/images/calendar_bg_1.png',
+          month: month,
+          year: year,
+          slots: [
+            TemplateSlot(
+              id: 'cover_photo',
+              x: 37.5,
+              y: 36,
+              width: 520,
+              height: 430,
+              shape: SlotShape.rect,
+            ),
+          ],
+          texts: [
+            TemplateText(
+              id: 'month_title',
+              x: 42,
+              y: 520,
+              fontSize: 30,
+              font: 'Serif',
+              align: 'center',
+              defaultValue: '$shortName\n$year',
+            ),
+          ],
+        ),
+      );
+
+      // Landscape A4 (842 x 595)
+      templates.add(
+        Template(
+          id: 'calendar_landscape_${year}_$month',
+          name: '$monthName $year',
+          type: TemplateType.calendar,
+          pageSize: 'A4_Landscape',
+          dpi: 300,
+          backgroundAsset: 'assets/images/calendar_bg_landscape.png',
+          month: month,
+          year: year,
+          slots: [
+            TemplateSlot(
+              id: 'photo_left',
+              x: 30,
+              y: 30,
+              width: 340,
+              height: 535,
+              shape: SlotShape.rect,
+            ),
+          ],
+          texts: [
+            TemplateText(
+              id: 'month_title',
+              x: 400,
+              y: 42,
+              fontSize: 32,
+              font: 'Serif',
+              align: 'center',
+              defaultValue: '$shortName $year',
+            ),
+          ],
+        ),
+      );
+    }
+
+    return templates;
   }
 
   static List<Template> _getCollageTemplates() {
@@ -124,7 +137,7 @@ class TemplateService {
           TemplateSlot(id: 'slot_4', x: 305, y: 305, width: 270, height: 270),
         ],
       ),
-       Template(
+      Template(
         id: 'collage_3',
         name: 'Triple Story',
         type: TemplateType.collage,
@@ -155,7 +168,7 @@ class TemplateService {
       // --- LANDSCAPE ---
       Template(
         id: 'collage_land_2',
-        name: 'Split Landscape',
+        name: 'Side by Side',
         type: TemplateType.collage,
         pageSize: 'A4_Landscape',
         dpi: 300,
@@ -167,7 +180,7 @@ class TemplateService {
       ),
       Template(
         id: 'collage_land_3_cols',
-        name: 'Three Columns',
+        name: '3 Columns',
         type: TemplateType.collage,
         pageSize: 'A4_Landscape',
         dpi: 300,
@@ -180,7 +193,7 @@ class TemplateService {
       ),
       Template(
         id: 'collage_land_4_grid',
-        name: 'Landscape Grid',
+        name: '4-Photo Grid',
         type: TemplateType.collage,
         pageSize: 'A4_Landscape',
         dpi: 300,
@@ -194,7 +207,7 @@ class TemplateService {
       ),
       Template(
         id: 'collage_land_main_side',
-        name: 'Feature + Side',
+        name: 'Feature + 2',
         type: TemplateType.collage,
         pageSize: 'A4_Landscape',
         dpi: 300,

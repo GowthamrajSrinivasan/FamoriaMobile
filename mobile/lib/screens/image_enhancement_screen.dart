@@ -1,12 +1,9 @@
 import 'dart:io';
-import 'dart:async';
-import 'dart:typed_data';
-import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
-import '../utils/upscaler_export.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:gal/gal.dart';
+import 'package:provider/provider.dart';
+import '../providers/enhancement_provider.dart';
 
 class ImageEnhancementScreen extends StatefulWidget {
   const ImageEnhancementScreen({super.key});
@@ -17,119 +14,24 @@ class ImageEnhancementScreen extends StatefulWidget {
 
 class _ImageEnhancementScreenState extends State<ImageEnhancementScreen> {
   final ImagePicker _picker = ImagePicker();
-  File? _originalImage;
-  File? _enhancedImage;
-  bool _isProcessing = false;
-  bool _isModelInitialized = false;
-  double _progress = 0.0;
-  String _progressMessage = 'Magic at work...';
-  String? _errorMessage;
-  final FlutterUpscaler _upscaler = FlutterUpscaler();
-
-  @override
-  void dispose() {
-    _upscaler.dispose();
-    super.dispose();
-  }
 
   Future<void> _pickImage() async {
+    final provider = context.read<EnhancementProvider>();
+    if (provider.isProcessing) return;
+
     final XFile? image = await _picker.pickImage(source: ImageSource.gallery);
-    if (image != null) {
-      setState(() {
-        _originalImage = File(image.path);
-        _enhancedImage = null;
-        _errorMessage = null;
-        _progress = 0.0;
-      });
+    if (image != null && mounted) {
+      provider.setOriginalImage(File(image.path));
     }
-  }
-
-
-  Future<ui.Image> _bytesToImage(Uint8List bytes) async {
-    final ui.Codec codec = await ui.instantiateImageCodec(bytes);
-    final ui.FrameInfo frameInfo = await codec.getNextFrame();
-    return frameInfo.image;
   }
 
   Future<void> _enhanceImage() async {
-    if (_originalImage == null || _isProcessing) return;
-
-    setState(() {
-      _isProcessing = true;
-      _errorMessage = null;
-      _progress = 0.0;
-      _progressMessage = 'Initializing AI model...';
-    });
-
-    ui.Image? inputImage;
-    ui.Image? resultImage;
-
-    try {
-      // Step 1: Initialize model once
-      if (!_isModelInitialized) {
-        await _upscaler.initializeModel('assets/models/super_resolution.onnx');
-        _isModelInitialized = true;
-      }
-
-      // Step 2: Convert File to ui.Image
-      final Uint8List inputBytes = await _originalImage!.readAsBytes();
-      inputImage = await _bytesToImage(inputBytes);
-
-      // Step 3: Super Resolution processing (3x for super_resolution.onnx)
-      resultImage = await _upscaler.upscaleImage(
-        inputImage,
-        3,
-        onProgress: (double p, String message) {
-          if (!mounted) return;
-          setState(() {
-            _progress = p.clamp(0.0, 1.0);
-            if (message.isNotEmpty) {
-              _progressMessage = message;
-            }
-          });
-        },
-      );
-
-      if (resultImage != null) {
-        // Step 4: Convert ui.Image back to File
-        final ByteData? byteData =
-            await resultImage.toByteData(format: ui.ImageByteFormat.png);
-        if (byteData == null) {
-          throw Exception('Failed to convert enhanced image to bytes');
-        }
-
-        final Uint8List resultBytes = byteData.buffer.asUint8List();
-        final tempDir = await getTemporaryDirectory();
-        final outputPath =
-            '${tempDir.path}/enhanced_${DateTime.now().millisecondsSinceEpoch}.png';
-        final File outputFile = File(outputPath);
-        await outputFile.writeAsBytes(resultBytes);
-
-        if (!mounted) return;
-        setState(() {
-          _enhancedImage = outputFile;
-        });
-      } else {
-        throw Exception('Upscaling failed to produce output');
-      }
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _errorMessage = 'Error enhancing image: $e';
-      });
-    } finally {
-      inputImage?.dispose();
-      resultImage?.dispose();
-      if (mounted) {
-        setState(() {
-          _isProcessing = false;
-        });
-      }
-    }
+    final provider = context.read<EnhancementProvider>();
+    await provider.enhanceImage();
   }
 
-  Future<void> _saveToGallery() async {
-    if (_enhancedImage == null) return;
+  Future<void> _saveToGallery(File? enhancedImage) async {
+    if (enhancedImage == null) return;
     try {
       final hasAccess = await Gal.hasAccess();
       if (!hasAccess) {
@@ -142,7 +44,7 @@ class _ImageEnhancementScreenState extends State<ImageEnhancementScreen> {
           return;
         }
       }
-      await Gal.putImage(_enhancedImage!.path);
+      await Gal.putImage(enhancedImage.path);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Enhanced photo saved to gallery!')),
@@ -157,6 +59,12 @@ class _ImageEnhancementScreenState extends State<ImageEnhancementScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final provider = context.watch<EnhancementProvider>();
+    final originalImage = provider.originalImage;
+    final enhancedImage = provider.enhancedImage;
+    final isProcessing = provider.isProcessing;
+    final errorMessage = provider.errorMessage;
+
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
@@ -174,15 +82,15 @@ class _ImageEnhancementScreenState extends State<ImageEnhancementScreen> {
         padding: const EdgeInsets.all(24),
         child: Column(
           children: [
-            if (_originalImage == null) ...[
+            if (originalImage == null) ...[
               _buildEmptyState(),
             ] else ...[
-              _buildImageComparisons(),
+              _buildImageComparisons(originalImage, enhancedImage, isProcessing),
               const SizedBox(height: 32),
-              if (_isProcessing) _buildProgressIndicator(),
-              if (_errorMessage != null) _buildErrorState(),
+              if (isProcessing) _buildProgressIndicator(provider.progress, provider.progressMessage),
+              if (errorMessage != null) _buildErrorState(errorMessage),
               const SizedBox(height: 24),
-              _buildActionButtons(),
+              _buildActionButtons(enhancedImage, isProcessing),
             ],
           ],
         ),
@@ -233,15 +141,19 @@ class _ImageEnhancementScreenState extends State<ImageEnhancementScreen> {
     );
   }
 
-  Widget _buildImageComparisons() {
+  Widget _buildImageComparisons(
+    File originalImage,
+    File? enhancedImage,
+    bool isProcessing,
+  ) {
     return Column(
       children: [
-        if (_enhancedImage != null) ...[
+        if (enhancedImage != null) ...[
           const Text('ENHANCED RESULT', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF4B5563), letterSpacing: 1.2)),
           const SizedBox(height: 12),
           ClipRRect(
             borderRadius: BorderRadius.circular(20),
-            child: Image.file(_enhancedImage!, fit: BoxFit.cover),
+            child: Image.file(enhancedImage, fit: BoxFit.cover),
           ),
           const SizedBox(height: 32),
           const Text('ORIGINAL PHOTO', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF4B5563), letterSpacing: 1.2)),
@@ -252,19 +164,19 @@ class _ImageEnhancementScreenState extends State<ImageEnhancementScreen> {
         ClipRRect(
           borderRadius: BorderRadius.circular(20),
           child: Opacity(
-            opacity: _isProcessing ? 0.5 : 1.0,
-            child: Image.file(_originalImage!, fit: BoxFit.cover),
+            opacity: isProcessing ? 0.5 : 1.0,
+            child: Image.file(originalImage, fit: BoxFit.cover),
           ),
         ),
       ],
     );
   }
 
-  Widget _buildProgressIndicator() {
+  Widget _buildProgressIndicator(double progress, String progressMessage) {
     return Column(
       children: [
         LinearProgressIndicator(
-          value: _progress > 0 ? _progress : null, // Null for indeterminate if 0
+          value: progress > 0 ? progress : null, // Null for indeterminate if 0
           backgroundColor: Colors.grey.shade200,
           color: const Color(0xFF2891BF),
           borderRadius: BorderRadius.circular(8),
@@ -272,14 +184,14 @@ class _ImageEnhancementScreenState extends State<ImageEnhancementScreen> {
         ),
         const SizedBox(height: 8),
         Text(
-          '$_progressMessage ${(_progress * 100).toInt()}%',
+          '$progressMessage ${(progress * 100).toInt()}%',
           style: const TextStyle(fontWeight: FontWeight.w600, color: Color(0xFF2891BF)),
         ),
       ],
     );
   }
 
-  Widget _buildErrorState() {
+  Widget _buildErrorState(String errorMessage) {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -291,21 +203,21 @@ class _ImageEnhancementScreenState extends State<ImageEnhancementScreen> {
           const Icon(Icons.error_outline, color: Colors.red),
           const SizedBox(width: 12),
           Expanded(
-            child: Text(_errorMessage!, style: const TextStyle(color: Colors.red)),
+            child: Text(errorMessage, style: const TextStyle(color: Colors.red)),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildActionButtons() {
+  Widget _buildActionButtons(File? enhancedImage, bool isProcessing) {
     return Column(
       children: [
         Row(
           children: [
             Expanded(
               child: OutlinedButton(
-                onPressed: _isProcessing ? null : _pickImage,
+                onPressed: isProcessing ? null : _pickImage,
                 style: OutlinedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(vertical: 16),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -324,7 +236,7 @@ class _ImageEnhancementScreenState extends State<ImageEnhancementScreen> {
             Expanded(
               flex: 2,
               child: ElevatedButton(
-                onPressed: _isProcessing ? null : _enhanceImage,
+                onPressed: isProcessing ? null : _enhanceImage,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFF2891BF),
                   foregroundColor: Colors.white,
@@ -332,19 +244,19 @@ class _ImageEnhancementScreenState extends State<ImageEnhancementScreen> {
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                   elevation: 0,
                 ),
-                child: _isProcessing
+                child: isProcessing
                     ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                    : Text(_enhancedImage != null ? 'Enhance Again' : 'Enhance Photo', style: const TextStyle(fontWeight: FontWeight.bold)),
+                    : Text(enhancedImage != null ? 'Enhance Again' : 'Enhance Photo', style: const TextStyle(fontWeight: FontWeight.bold)),
               ),
             ),
           ],
         ),
-        if (_enhancedImage != null && !_isProcessing) ...[
+        if (enhancedImage != null && !isProcessing) ...[
           const SizedBox(height: 12),
           SizedBox(
             width: double.infinity,
             child: ElevatedButton.icon(
-              onPressed: _saveToGallery,
+              onPressed: () => _saveToGallery(enhancedImage),
               icon: const Icon(Icons.save_alt),
               label: const Text('Save to Gallery', style: TextStyle(fontWeight: FontWeight.bold)),
               style: ElevatedButton.styleFrom(

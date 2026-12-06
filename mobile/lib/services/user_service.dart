@@ -30,6 +30,23 @@ class UserService {
     });
   }
 
+  Stream<List<UserProfile>> getUsersInGroupsStream(List<String> groupIds) {
+    if (groupIds.isEmpty) return Stream.value([]);
+
+    final limitedIds = groupIds.length > 10 ? groupIds.sublist(0, 10) : groupIds;
+
+    return _firestore
+        .collection('users')
+        .where('groups', arrayContainsAny: limitedIds)
+        .snapshots()
+        .map((snapshot) {
+      return snapshot.docs.map((doc) => UserProfile.fromMap(doc.data())).toList();
+    }).handleError((e) {
+      debugPrint('Error in getUsersInGroupsStream: $e');
+      return <UserProfile>[];
+    });
+  }
+
   Future<UserProfile?> getUserProfile(String uid) async {
     final doc = await _firestore.collection('users').doc(uid).get();
     if (doc.exists && doc.data() != null) {

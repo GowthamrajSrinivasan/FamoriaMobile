@@ -17,6 +17,8 @@ class TemplateAsset {
   final PageOrientation? orientation; // Only for backgrounds
   final String? description;
   final String? previewPath; // Optional thumbnail
+  final String? storagePath; // Firebase Storage path for full-res asset
+  final String? thumbStoragePath; // Firebase Storage path for thumbnail
 
   TemplateAsset({
     required this.id,
@@ -26,7 +28,11 @@ class TemplateAsset {
     this.orientation,
     this.description,
     this.previewPath,
+    this.storagePath,
+    this.thumbStoragePath,
   });
+
+  bool get isRemote => storagePath != null && storagePath!.isNotEmpty;
 
   String get displayPath => previewPath ?? assetPath;
 }

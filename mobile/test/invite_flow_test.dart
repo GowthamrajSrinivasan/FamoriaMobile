@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:famoria/models/family.dart';
+import 'package:famoria/models/group.dart';
 import 'package:famoria/models/invitation.dart';
 import 'package:famoria/screens/invite_landing_screen.dart';
 import 'package:famoria/services/pending_invite_storage.dart';
@@ -19,6 +20,18 @@ void main() {
       expect(parsed.familyId, 'fam456');
       expect(parsed.groupId, 'grp789');
       expect(parsed.keyBase64, 'YWJj+GVm/');
+    });
+
+    test('parses group-only /join URL without familyId', () {
+      final uri = Uri.parse(
+        'https://famoria-app.web.app/join?t=tok123&g=grp789#k=YWJjZGVm',
+      );
+      final parsed = PendingInviteData.tryParseUri(uri);
+      expect(parsed, isNotNull);
+      expect(parsed!.token, 'tok123');
+      expect(parsed.groupId, 'grp789');
+      expect(parsed.familyId, '');
+      expect(parsed.keyBase64, 'YWJjZGVm');
     });
 
     test('parses custom scheme famoria://join with query k', () {
@@ -73,16 +86,17 @@ void main() {
     });
   });
 
-  group('Invitation & Family models', () {
-    test('Invitation serializes inviterName, familyName, and groupId', () {
+  group('Invitation, Group & Family models', () {
+    test('Invitation serializes inviterName, groupName, and groupId', () {
       final now = DateTime(2026, 12, 5, 10, 0);
       final inv = Invitation(
         id: 'tok_abc',
         invitedBy: 'uid_admin',
         inviterName: 'Gowtham',
-        familyId: 'fam_2',
-        familyName: 'Group Two Family',
+        familyId: 'fam_1',
+        familyName: 'Main Family',
         groupId: 'grp_2',
+        groupName: 'Group Two',
         email: 'whatsapp-share',
         status: 'pending',
         createdAt: now,
@@ -91,14 +105,28 @@ void main() {
 
       final map = inv.toMap();
       expect(map['inviterName'], 'Gowtham');
-      expect(map['familyName'], 'Group Two Family');
+      expect(map['groupName'], 'Group Two');
       expect(map['groupId'], 'grp_2');
       expect(map['createdAt'], isA<Timestamp>());
 
       final roundTrip = Invitation.fromMap('tok_abc', map);
       expect(roundTrip.inviterName, 'Gowtham');
-      expect(roundTrip.familyName, 'Group Two Family');
+      expect(roundTrip.groupName, 'Group Two');
       expect(roundTrip.groupId, 'grp_2');
+    });
+
+    test('Group.isAdmin allows only group creator/admins to invite', () {
+      final group = Group(
+        id: 'grp_2',
+        name: 'Group Two',
+        familyId: 'fam_1',
+        members: ['uid_1', 'uid_2'],
+        admins: ['uid_1'],
+        createdBy: 'uid_1',
+        createdAt: 1000,
+      );
+      expect(group.isAdmin('uid_1'), isTrue);
+      expect(group.isAdmin('uid_2'), isFalse);
     });
 
     test('Family.isAdmin allows only admins to invite', () {
@@ -129,9 +157,10 @@ void main() {
         id: 'tok_1',
         invitedBy: 'uid_1',
         inviterName: 'Gowtham',
-        familyId: 'fam_2',
-        familyName: 'Sharma Family',
+        familyId: 'fam_1',
+        familyName: 'Main Family',
         groupId: 'grp_2',
+        groupName: 'Vacation Group',
         email: 'whatsapp-share',
         status: 'pending',
         createdAt: now,
@@ -139,7 +168,7 @@ void main() {
       );
     }
 
-    testWidgets('shows family name and inviter username when signed out', (tester) async {
+    testWidgets('shows group name and inviter username when signed out', (tester) async {
       await tester.pumpWidget(
         MaterialApp(
           home: InviteLandingScreen(
@@ -152,15 +181,14 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('You are invited to join'), findsOneWidget);
-      expect(find.text('Sharma Family'), findsOneWidget);
+      expect(find.text('Vacation Group'), findsOneWidget);
       expect(find.text('Invited by Gowtham'), findsOneWidget);
       expect(find.text('Create Account & Join'), findsOneWidget);
       expect(find.text('Already have an account? Sign In'), findsOneWidget);
-      // Group ID/name must not be exposed in the invite panel
       expect(find.textContaining('grp_2'), findsNothing);
     });
 
-    testWidgets('shows Join Family button and calls onAcceptInvite when signed in',
+    testWidgets('shows Join Group button and calls onAcceptInvite when signed in',
         (tester) async {
       var accepted = false;
       await tester.pumpWidget(
@@ -177,8 +205,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Join Family'), findsOneWidget);
-      await tester.tap(find.text('Join Family'));
+      expect(find.text('Join Group'), findsOneWidget);
+      await tester.tap(find.text('Join Group'));
       await tester.pumpAndSettle();
 
       expect(accepted, isTrue);

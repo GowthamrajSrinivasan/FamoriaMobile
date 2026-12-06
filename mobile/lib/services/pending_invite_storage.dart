@@ -59,16 +59,16 @@ class PendingInviteData {
 
     if (token == null ||
         token.isEmpty ||
-        familyId == null ||
-        familyId.isEmpty ||
         keyBase64 == null ||
-        keyBase64.isEmpty) {
+        keyBase64.isEmpty ||
+        ((groupId == null || groupId.isEmpty) &&
+            (familyId == null || familyId.isEmpty))) {
       return null;
     }
 
     return PendingInviteData(
       token: token,
-      familyId: familyId,
+      familyId: familyId ?? '',
       keyBase64: keyBase64,
       groupId: (groupId != null && groupId.isNotEmpty) ? groupId : null,
       rawUrl: uri.toString(),
@@ -92,8 +92,9 @@ class PendingInviteStorage {
       final decoded = jsonDecode(raw) as Map<String, dynamic>;
       final invite = PendingInviteData.fromJson(decoded);
       if (invite.token.isEmpty ||
-          invite.familyId.isEmpty ||
-          invite.keyBase64.isEmpty) {
+          invite.keyBase64.isEmpty ||
+          (invite.familyId.isEmpty &&
+              (invite.groupId == null || invite.groupId!.isEmpty))) {
         return null;
       }
       return invite;

@@ -7,6 +7,7 @@ class Invitation {
   final String familyId;
   final String familyName;
   final String? groupId;
+  final String groupName;
   final String email; // 'whatsapp-share' for generic links
   final String status; // 'pending' | 'accepted' | 'expired'
   final DateTime createdAt;
@@ -21,6 +22,7 @@ class Invitation {
     required this.familyId,
     this.familyName = '',
     this.groupId,
+    this.groupName = '',
     required this.email,
     required this.status,
     required this.createdAt,
@@ -36,6 +38,7 @@ class Invitation {
       'familyId': familyId,
       'familyName': familyName,
       if (groupId != null && groupId!.isNotEmpty) 'groupId': groupId,
+      if (groupName.isNotEmpty) 'groupName': groupName,
       'email': email,
       'status': status,
       'createdAt': Timestamp.fromDate(createdAt),
@@ -53,6 +56,7 @@ class Invitation {
       familyId: map['familyId'] ?? '',
       familyName: map['familyName'] ?? '',
       groupId: map['groupId'],
+      groupName: map['groupName'] ?? '',
       email: map['email'] ?? '',
       status: map['status'] ?? 'pending',
       createdAt: (map['createdAt'] as Timestamp).toDate(),

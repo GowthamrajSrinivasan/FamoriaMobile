@@ -1,0 +1,22 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Store templates: read-only for signed-in users, managed by admins via Console/Admin SDK
+    match /store_templates/{allPaths=**} {
+      allow read: if request.auth != null;
+      allow write: if false;
+    }
+
+    // Encrypted family album photos and covers
+    match /albums/{albumId}/{allPaths=**} {
+      allow read, write: if request.auth != null;
+    }
+
+    // User profile assets (avatars, etc.)
+    match /users/{userId}/{allPaths=**} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null && request.auth.uid == userId;
+    }
+  }
+}

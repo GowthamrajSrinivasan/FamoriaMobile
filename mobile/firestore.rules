@@ -33,6 +33,7 @@ service cloud.firestore {
     //   - albumId: string | null
     //   - familyGroupId: string | null
     //   - likes: list<uid>
+    //   - reactions: map (optional)
     //   - commentsCount: number
     //   - comment.userId: uid (required)
     //   - comment.text: string (1..4000 chars)
@@ -42,6 +43,7 @@ service cloud.firestore {
     //   - albumId: string | null
     //   - familyGroupId: string | null
     //   - likes: list<uid>
+    //   - reactions: map (optional)
     //   - commentsCount: number
     //   - comment.userId: uid (required)
     //   - comment.text: string (1..4000 chars)
@@ -81,10 +83,21 @@ service cloud.firestore {
         );
     }
 
+    function isGroupMember(groupId) {
+      return groupId != null &&
+        groupId is string &&
+        exists(/databases/$(database)/documents/groups/$(groupId)) &&
+        (
+          get(/databases/$(database)/documents/groups/$(groupId)).data.get('createdBy', null) == request.auth.uid ||
+          request.auth.uid in get(/databases/$(database)/documents/groups/$(groupId)).data.get('members', [])
+        );
+    }
+
     function canAccessPost(postId) {
       return exists(/databases/$(database)/documents/posts/$(postId)) && (
         get(/databases/$(database)/documents/posts/$(postId)).data.authorId == request.auth.uid ||
         isAlbumMember(get(/databases/$(database)/documents/posts/$(postId)).data.get('albumId', null)) ||
+        isGroupMember(get(/databases/$(database)/documents/posts/$(postId)).data.get('groupId', null)) ||
         isFamilyMember(get(/databases/$(database)/documents/posts/$(postId)).data.get('familyGroupId', null))
       );
     }
@@ -93,21 +106,35 @@ service cloud.firestore {
       return exists(/databases/$(database)/documents/photos/$(photoId)) && (
         get(/databases/$(database)/documents/photos/$(photoId)).data.authorId == request.auth.uid ||
         isAlbumMember(get(/databases/$(database)/documents/photos/$(photoId)).data.get('albumId', null)) ||
+        isGroupMember(get(/databases/$(database)/documents/photos/$(photoId)).data.get('groupId', null)) ||
         isFamilyMember(get(/databases/$(database)/documents/photos/$(photoId)).data.get('familyGroupId', null))
       );
+    }
+
+    function isValidReactionsUpdate() {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['reactions']) ||
+        (
+          'reactions' in request.resource.data &&
+          request.resource.data.reactions is map &&
+          request.resource.data.reactions.size() <= 100
+        );
     }
 
     // ===============================================================
     // Collection Rules
     // ===============================================================
 
-    // User documents - users can read same-family profiles, and only write their own
+    // User documents - users can read same-family or same-group profiles, and only write their own
     match /users/{userId} {
       allow read: if isSignedIn() && (
         request.auth.uid == userId ||
         (
-          resource.data.families != null &&
-          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.families.hasAny(resource.data.families)
+          resource.data.get('families', []).size() > 0 &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('families', []).hasAny(resource.data.get('families', []))
+        ) ||
+        (
+          resource.data.get('groups', []).size() > 0 &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('groups', []).hasAny(resource.data.get('groups', []))
         )
       );
       allow write: if isSignedIn() && request.auth.uid == userId;
@@ -118,6 +145,7 @@ service cloud.firestore {
       allow read: if isSignedIn() && (
         resource.data.authorId == request.auth.uid ||
         isAlbumMember(resource.data.get('albumId', null)) ||
+        isGroupMember(resource.data.get('groupId', null)) ||
         isFamilyMember(resource.data.get('familyGroupId', null))
       );
 
@@ -132,7 +160,8 @@ service cloud.firestore {
             isAlbumMember(resource.data.get('albumId', null)) ||
             isFamilyMember(resource.data.get('familyGroupId', null))
           ) &&
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes', 'commentsCount'])
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes', 'reactions', 'commentsCount']) &&
+          isValidReactionsUpdate()
         )
       );
 
@@ -181,6 +210,7 @@ service cloud.firestore {
       allow read: if isSignedIn() && (
         resource.data.authorId == request.auth.uid ||
         isAlbumMember(resource.data.get('albumId', null)) ||
+        isGroupMember(resource.data.get('groupId', null)) ||
         isFamilyMember(resource.data.get('familyGroupId', null))
       );
 
@@ -195,7 +225,8 @@ service cloud.firestore {
             isAlbumMember(resource.data.get('albumId', null)) ||
             isFamilyMember(resource.data.get('familyGroupId', null))
           ) &&
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes', 'commentsCount'])
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes', 'reactions', 'commentsCount']) &&
+          isValidReactionsUpdate()
         )
       );
 
@@ -298,6 +329,7 @@ service cloud.firestore {
 
       allow update: if isSignedIn() && (
         resource.data.createdBy == request.auth.uid ||
+        request.auth.uid in resource.data.get('admins', []) ||
         (
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members']) &&
           request.resource.data.members.hasAll(resource.data.members) &&
@@ -393,12 +425,26 @@ service cloud.firestore {
       allow list: if isSignedIn() && resource.data.invitedBy == request.auth.uid;
       allow create: if isSignedIn() &&
         request.resource.data.invitedBy == request.auth.uid &&
-        request.resource.data.status == 'pending' &&
-        request.resource.data.familyId is string &&
-        exists(/databases/$(database)/documents/families/$(request.resource.data.familyId)) &&
-        get(/databases/$(database)/documents/families/$(request.resource.data.familyId)).data.get('members', {}).get(request.auth.uid, null) == 'admin';
+        request.resource.data.status == 'pending' && (
+          (
+            request.resource.data.get('groupId', null) != null &&
+            exists(/databases/$(database)/documents/groups/$(request.resource.data.groupId)) &&
+            (
+              get(/databases/$(database)/documents/groups/$(request.resource.data.groupId)).data.createdBy == request.auth.uid ||
+              request.auth.uid in get(/databases/$(database)/documents/groups/$(request.resource.data.groupId)).data.get('admins', [])
+            )
+          ) ||
+          (
+            request.resource.data.get('groupId', null) == null &&
+            request.resource.data.familyId is string &&
+            exists(/databases/$(database)/documents/families/$(request.resource.data.familyId)) &&
+            get(/databases/$(database)/documents/families/$(request.resource.data.familyId)).data.get('members', {}).get(request.auth.uid, null) == 'admin'
+          )
+        );
       allow update: if isSignedIn() &&
         resource.data.status == 'pending' &&
+        resource.data.get('acceptedBy', null) == null &&
+        resource.data.invitedBy != request.auth.uid &&
         request.resource.data.status == 'accepted' &&
         request.resource.data.acceptedBy == request.auth.uid &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'acceptedBy', 'acceptedAt']);

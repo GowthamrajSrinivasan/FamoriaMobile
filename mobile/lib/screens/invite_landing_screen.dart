@@ -131,10 +131,12 @@ class _InviteLandingScreenState extends State<InviteLandingScreen> {
                   }
 
                   final invitation = snapshot.data;
-                  final familyName =
-                      (invitation?.familyName.isNotEmpty == true)
-                          ? invitation!.familyName
-                          : 'Famoria Family';
+                  final targetName =
+                      (invitation?.groupName.isNotEmpty == true)
+                          ? invitation!.groupName
+                          : (invitation?.familyName.isNotEmpty == true)
+                              ? invitation!.familyName
+                              : 'Famoria Group';
                   final inviterName =
                       (invitation?.inviterName.isNotEmpty == true)
                           ? invitation!.inviterName
@@ -186,7 +188,7 @@ class _InviteLandingScreenState extends State<InviteLandingScreen> {
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          familyName,
+                          targetName,
                           textAlign: TextAlign.center,
                           style: const TextStyle(
                             fontSize: 26,
@@ -239,7 +241,7 @@ class _InviteLandingScreenState extends State<InviteLandingScreen> {
                                     ),
                                   )
                                 : const Text(
-                                    'Join Family',
+                                    'Join Group',
                                     style: TextStyle(
                                       fontSize: 16,
                                       fontWeight: FontWeight.w700,

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../models/template_library_model.dart';
 import '../../services/template_library_service.dart';
+import '../../services/template_storage_service.dart';
 import '../../services/memory_service.dart'; // Added
 import '../../services/decryption_manager.dart'; // Added
 import '../../widgets/decrypted_image.dart'; // Added
@@ -37,23 +38,22 @@ class TemplateLibraryModal extends StatefulWidget {
 class _TemplateLibraryModalState extends State<TemplateLibraryModal>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
-  ImageSourceType _selectedSourceType = ImageSourceType.templates;
+  bool _isLoadingTemplates = true;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this); // Changed to 3
-    _tabController.addListener(() {
+    _tabController = TabController(length: 3, vsync: this);
+    _loadRemoteTemplates();
+  }
+
+  Future<void> _loadRemoteTemplates() async {
+    await TemplateLibraryService.ensureLoaded();
+    if (mounted) {
       setState(() {
-        if (_tabController.index == 0) {
-           _selectedSourceType = ImageSourceType.templates;
-        } else if (_tabController.index == 1) {
-           _selectedSourceType = ImageSourceType.famoriaPhotos;
-        } else {
-           _selectedSourceType = ImageSourceType.localPhotos;
-        }
+        _isLoadingTemplates = false;
       });
-    });
+    }
   }
 
   @override
@@ -88,12 +88,15 @@ class _TemplateLibraryModalState extends State<TemplateLibraryModal>
   @override
   Widget build(BuildContext context) {
     final categoryName = _getCategoryDisplayName();
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
 
     return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: Container(
-        width: MediaQuery.of(context).size.width * 0.9,
-        height: MediaQuery.of(context).size.height * 0.7,
+        width: double.infinity,
+        height: MediaQuery.of(context).size.height * 0.72,
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -115,26 +118,67 @@ class _TemplateLibraryModalState extends State<TemplateLibraryModal>
                 ),
               ],
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
 
-            // Tab Bar
+            // Segmented Tab Bar
             Container(
+              height: 44,
+              padding: const EdgeInsets.all(4),
               decoration: BoxDecoration(
-                color: Colors.grey.shade200,
-                borderRadius: BorderRadius.circular(25),
+                color: isDark
+                    ? Colors.white.withOpacity(0.08)
+                    : Colors.grey.shade200,
+                borderRadius: BorderRadius.circular(12),
               ),
               child: TabBar(
                 controller: _tabController,
+                indicatorSize: TabBarIndicatorSize.tab,
+                dividerColor: Colors.transparent,
+                labelPadding: EdgeInsets.zero,
+                splashBorderRadius: BorderRadius.circular(9),
                 indicator: BoxDecoration(
-                  borderRadius: BorderRadius.circular(25),
-                  color: Theme.of(context).primaryColor,
+                  borderRadius: BorderRadius.circular(9),
+                  color: theme.primaryColor,
                 ),
                 labelColor: Colors.white,
-                unselectedLabelColor: Colors.grey.shade700,
+                unselectedLabelColor:
+                    isDark ? Colors.grey.shade300 : Colors.grey.shade700,
+                labelStyle: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+                unselectedLabelStyle: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                ),
                 tabs: const [
-                  Tab(text: 'Templates'),
-                  Tab(text: 'Famoria'), // New Tab
-                  Tab(text: 'Local Photos'),
+                  Tab(
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 6),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text('Famoria'),
+                      ),
+                    ),
+                  ),
+                  Tab(
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 6),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text('Templates'),
+                      ),
+                    ),
+                  ),
+                  Tab(
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 6),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text('Local Photos'),
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -145,11 +189,11 @@ class _TemplateLibraryModalState extends State<TemplateLibraryModal>
               child: TabBarView(
                 controller: _tabController,
                 children: [
+                  // Famoria Photos Tab (First)
+                  _buildFamoriaPhotosTab(),
+
                   // Templates Tab
                   _buildTemplatesGrid(),
-                  
-                  // Famoria Photos Tab (New)
-                  _buildFamoriaPhotosTab(),
 
                   // Local Photos Tab
                   _buildLocalPhotosTab(),
@@ -162,24 +206,84 @@ class _TemplateLibraryModalState extends State<TemplateLibraryModal>
     );
   }
 
+  Widget _buildUnavailablePreview(bool isDark) {
+    return Container(
+      width: double.infinity,
+      height: double.infinity,
+      color: isDark ? Colors.white.withOpacity(0.06) : Colors.grey.shade200,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.image_not_supported_outlined,
+              color: Colors.grey.shade400, size: 36),
+          const SizedBox(height: 8),
+          Text(
+            'Preview Unavailable',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.grey.shade500, fontSize: 12),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildTemplatesGrid() {
+    if (_isLoadingTemplates) {
+      return const Center(child: CircularProgressIndicator());
+    }
     final templates = TemplateLibraryService.getAssetsByCategory(
       widget.category,
       orientation: widget.orientation,
     );
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     if (templates.isEmpty) {
+      final isBackground = widget.category == TemplateCategory.backgrounds;
       return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.photo_library_outlined, size: 64, color: Colors.grey.shade400),
-            const SizedBox(height: 16),
-            Text(
-              'No templates available',
-              style: TextStyle(color: Colors.grey.shade600, fontSize: 16),
-            ),
-          ],
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? Colors.white.withOpacity(0.06)
+                      : Colors.grey.shade100,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  isBackground
+                      ? Icons.wallpaper_outlined
+                      : Icons.photo_library_outlined,
+                  size: 40,
+                  color: isDark ? Colors.grey.shade400 : Colors.grey.shade500,
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                isBackground
+                    ? 'No background templates yet'
+                    : 'No templates available',
+                style: TextStyle(
+                  color: isDark ? Colors.grey.shade200 : Colors.grey.shade800,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Select an image from Famoria or Local Photos instead.',
+                style: TextStyle(
+                  color: isDark ? Colors.grey.shade400 : Colors.grey.shade600,
+                  fontSize: 13,
+                ),
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
         ),
       );
     }
@@ -226,27 +330,48 @@ class _TemplateLibraryModalState extends State<TemplateLibraryModal>
                   Expanded(
                     child: Stack(
                       children: [
-                        Image.asset(
-                          template.displayPath,
-                          fit: BoxFit.cover,
-                          width: double.infinity,
-                          errorBuilder: (ctx, err, stack) => Container(
-                            color: Colors.grey.shade200,
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(Icons.image_not_supported, 
-                                  color: Colors.grey.shade400, size: 48),
-                                const SizedBox(height: 8),
-                                Text(
-                                  'Preview\nUnavailable',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(color: Colors.grey.shade500, fontSize: 12),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
+                        template.isRemote
+                            ? FutureBuilder<File?>(
+                                future: TemplateStorageService.instance
+                                    .resolveAssetFile(template, thumbnail: true),
+                                builder: (ctx, snap) {
+                                  if (snap.connectionState ==
+                                      ConnectionState.waiting) {
+                                    return Container(
+                                      color: isDark
+                                          ? Colors.white.withOpacity(0.06)
+                                          : Colors.grey.shade200,
+                                      child: const Center(
+                                        child: SizedBox(
+                                          width: 24,
+                                          height: 24,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                  final file = snap.data;
+                                  if (file != null) {
+                                    return Image.file(
+                                      file,
+                                      fit: BoxFit.cover,
+                                      width: double.infinity,
+                                      height: double.infinity,
+                                    );
+                                  }
+                                  return _buildUnavailablePreview(isDark);
+                                },
+                              )
+                            : Image.asset(
+                                template.displayPath,
+                                fit: BoxFit.cover,
+                                width: double.infinity,
+                                height: double.infinity,
+                                errorBuilder: (ctx, err, stack) =>
+                                    _buildUnavailablePreview(isDark),
+                              ),
                         if (isSelected)
                           Positioned.fill(
                             child: Container(
@@ -313,6 +438,7 @@ class _TemplateLibraryModalState extends State<TemplateLibraryModal>
   }
 
   Widget _buildLocalPhotosTab() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -320,7 +446,7 @@ class _TemplateLibraryModalState extends State<TemplateLibraryModal>
           Icon(
             Icons.photo_library,
             size: 80,
-            color: Theme.of(context).primaryColor.withOpacity(0.5),
+            color: Theme.of(context).primaryColor.withOpacity(0.7),
           ),
           const SizedBox(height: 24),
           Text(
@@ -328,7 +454,7 @@ class _TemplateLibraryModalState extends State<TemplateLibraryModal>
             style: TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.bold,
-              color: Colors.grey.shade800,
+              color: isDark ? Colors.grey.shade200 : Colors.grey.shade800,
             ),
           ),
           const SizedBox(height: 8),
@@ -336,7 +462,7 @@ class _TemplateLibraryModalState extends State<TemplateLibraryModal>
             'Select an image from your device gallery',
             style: TextStyle(
               fontSize: 14,
-              color: Colors.grey.shade600,
+              color: isDark ? Colors.grey.shade400 : Colors.grey.shade600,
             ),
             textAlign: TextAlign.center,
           ),

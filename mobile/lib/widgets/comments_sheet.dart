@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../models/comment.dart';
 import '../services/interaction_service.dart';
 import '../widgets/decrypted_image.dart';
+import 'reaction_picker_sheet.dart';
 
 class CommentsSheet extends StatefulWidget {
   final String memoryId;
@@ -53,6 +54,7 @@ class _CommentsSheetState extends State<CommentsSheet> {
         curve: Curves.easeOut,
       );
     } catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Failed to send comment: $e')),
       );
@@ -63,6 +65,19 @@ class _CommentsSheetState extends State<CommentsSheet> {
         });
       }
     }
+  }
+
+  Future<void> _pickEmoji() async {
+    final picked = await ReactionPickerSheet.show(
+      context,
+      title: 'Add Emoji',
+    );
+    if (picked == null || !mounted) return;
+    final current = _commentController.text;
+    _commentController.text = '$current$picked';
+    _commentController.selection = TextSelection.fromPosition(
+      TextPosition(offset: _commentController.text.length),
+    );
   }
 
   @override
@@ -239,6 +254,14 @@ class _CommentsSheetState extends State<CommentsSheet> {
             padding: EdgeInsets.fromLTRB(20, 10, 20, MediaQuery.of(context).viewInsets.bottom + 20),
             child: Row(
               children: [
+                IconButton(
+                  icon: Icon(
+                    Icons.emoji_emotions_outlined,
+                    color: Colors.grey.shade600,
+                  ),
+                  onPressed: _isSending ? null : _pickEmoji,
+                  tooltip: 'Add Emoji',
+                ),
                 Expanded(
                   child: TextField(
                     controller: _commentController,

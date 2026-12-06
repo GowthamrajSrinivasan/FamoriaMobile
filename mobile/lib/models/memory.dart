@@ -15,6 +15,7 @@ class Memory {
   final String? familyGroupId;
   final bool isPost;
   final List<String> likes;
+  final Map<String, String> reactions;
   final int commentsCount;
 
   Memory({
@@ -32,6 +33,7 @@ class Memory {
     this.familyGroupId,
     this.isPost = false,
     this.likes = const [],
+    this.reactions = const {},
     this.commentsCount = 0,
   });
 
@@ -50,6 +52,7 @@ class Memory {
       'authorId': authorId,
       'familyGroupId': familyGroupId,
       'likes': likes,
+      'reactions': reactions,
       'commentsCount': commentsCount,
     };
   }
@@ -75,6 +78,17 @@ class Memory {
     // We map 'caption' (web) -> 'title' (mobile)
     final String titleText = map['caption'] ?? map['title'] ?? map['name'] ?? '';
 
+    // Parse reactions map safely
+    final Map<String, String> parsedReactions = {};
+    final rawReactions = map['reactions'];
+    if (rawReactions is Map) {
+      rawReactions.forEach((key, value) {
+        if (key is String && value is String && value.isNotEmpty) {
+          parsedReactions[key] = value;
+        }
+      });
+    }
+
     return Memory(
       id: map['id'] ?? id,
       albumId: map['albumId'] ?? '',
@@ -90,7 +104,21 @@ class Memory {
       familyGroupId: map['familyGroupId'],
       isPost: map['isPost'] ?? false,
       likes: List<String>.from(map['likes'] ?? []),
+      reactions: parsedReactions,
       commentsCount: (map['commentsCount'] as num?)?.toInt() ?? 0,
     );
   }
+
+  /// Combines explicit [reactions] with legacy [likes] (mapped to '❤️').
+  Map<String, String> get effectiveReactions {
+    final combined = Map<String, String>.from(reactions);
+    for (final uid in likes) {
+      combined.putIfAbsent(uid, () => '❤️');
+    }
+    return combined;
+  }
+
+  String? reactionForUser(String uid) => effectiveReactions[uid];
+
+  int get totalReactionsCount => effectiveReactions.length;
 }

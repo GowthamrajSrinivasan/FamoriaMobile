@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -127,26 +128,100 @@ class MemoryService {
       return Stream.value([]);
     }
 
-    Query query;
     if (albumId != null) {
-      query = _firestore.collection('posts')
+      final query = _firestore
+          .collection('posts')
           .where('albumId', isEqualTo: albumId)
           .orderBy('createdAt', descending: true);
-    } else if (familyId != null && familyId.isNotEmpty) {
-      query = _firestore.collection('posts')
-          .where('familyGroupId', isEqualTo: familyId)
-          .orderBy('createdAt', descending: true);
-    } else {
-      query = _firestore.collection('posts')
-          .where('authorId', isEqualTo: user.uid)
-          .orderBy('createdAt', descending: true);
+      return _decryptQuerySnapshots(query, familyId);
     }
 
-    // Use asyncMap to handle decryption
+    if (familyId == null || familyId.isEmpty) {
+      final query = _firestore
+          .collection('posts')
+          .where('authorId', isEqualTo: user.uid)
+          .orderBy('createdAt', descending: true);
+      return _decryptQuerySnapshots(query, null);
+    }
+
+    // When a family is active, include both memories tagged with that family
+    // and personal/legacy memories authored by the user without a familyGroupId.
+    final familyQuery = _firestore
+        .collection('posts')
+        .where('familyGroupId', isEqualTo: familyId)
+        .orderBy('createdAt', descending: true);
+    final authorQuery = _firestore
+        .collection('posts')
+        .where('authorId', isEqualTo: user.uid)
+        .orderBy('createdAt', descending: true);
+
+    late StreamController<List<Memory>> controller;
+    StreamSubscription<List<Memory>>? familySub;
+    StreamSubscription<List<Memory>>? authorSub;
+    List<Memory> familyMemories = const [];
+    List<Memory> authorMemories = const [];
+    bool familyReady = false;
+    bool authorReady = false;
+
+    void emitCombined() {
+      if (!familyReady && !authorReady) return;
+      final merged = <String, Memory>{};
+      for (final m in familyMemories) {
+        merged[m.id] = m;
+      }
+      for (final m in authorMemories) {
+        if (m.familyGroupId == null ||
+            m.familyGroupId!.isEmpty ||
+            m.familyGroupId == familyId) {
+          merged.putIfAbsent(m.id, () => m);
+        }
+      }
+      final list = merged.values.toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      if (!controller.isClosed) {
+        controller.add(list);
+      }
+    }
+
+    controller = StreamController<List<Memory>>(
+      onListen: () {
+        familySub = _decryptQuerySnapshots(familyQuery, familyId).listen(
+          (items) {
+            familyMemories = items;
+            familyReady = true;
+            emitCombined();
+          },
+          onError: (e) {
+            debugPrint('Family memories stream error: $e');
+            familyReady = true;
+            emitCombined();
+          },
+        );
+        authorSub = _decryptQuerySnapshots(authorQuery, familyId).listen(
+          (items) {
+            authorMemories = items;
+            authorReady = true;
+            emitCombined();
+          },
+          onError: (e) {
+            debugPrint('Author memories stream error: $e');
+            authorReady = true;
+            emitCombined();
+          },
+        );
+      },
+      onCancel: () async {
+        await familySub?.cancel();
+        await authorSub?.cancel();
+      },
+    );
+
+    return controller.stream;
+  }
+
+  Stream<List<Memory>> _decryptQuerySnapshots(Query query, String? familyId) {
     return query.snapshots().asyncMap((snapshot) async {
       final fmk = await _encryptionService.getFMK(familyId);
-      
-      // Process all docs in parallel
       final futures = snapshot.docs.map((doc) => _decryptMemory(doc, fmk));
       return Future.wait(futures);
     });

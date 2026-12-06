@@ -5,6 +5,7 @@ import '../models/memory.dart';
 import '../services/interaction_service.dart';
 import '../services/memory_service.dart';
 import '../widgets/comments_sheet.dart';
+import '../widgets/reaction_bar.dart';
 
 class PhotoViewerScreen extends StatefulWidget {
   final Memory memory;
@@ -185,7 +186,6 @@ class _PhotoViewerScreenState extends State<PhotoViewerScreen> {
               initialData: widget.memory,
               builder: (context, snapshot) {
                 final memory = snapshot.data ?? widget.memory;
-                final isLiked = memory.likes.contains(_currentUserId);
                 
                 return Container(
                   padding: const EdgeInsets.fromLTRB(25, 20, 25, 40),
@@ -196,52 +196,13 @@ class _PhotoViewerScreenState extends State<PhotoViewerScreen> {
                       colors: [Colors.black.withValues(alpha: 0.7), Colors.transparent],
                     ),
                   ),
-                  child: Row(
-                    children: [
-                      GestureDetector(
-                        onTap: () => _toggleLike(isLiked),
-                        child: Row(
-                          children: [
-                            Icon(
-                              isLiked ? Icons.favorite : Icons.favorite_border,
-                              color: isLiked ? const Color(0xFF2891BF) : Colors.white,
-                              size: 28,
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              '${memory.likes.length}',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 16,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 30),
-                      GestureDetector(
-                        onTap: _showComments,
-                        child: Row(
-                          children: [
-                            const Icon(
-                              Icons.chat_bubble_outline,
-                              color: Colors.white,
-                              size: 26,
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              '${memory.commentsCount}',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 16,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
+                  child: ReactionBar(
+                    reactions: memory.effectiveReactions,
+                    currentUserId: _currentUserId,
+                    commentsCount: memory.commentsCount,
+                    isDarkOverlay: true,
+                    onReactionChanged: _setReaction,
+                    onCommentsTap: _showComments,
                   ),
                 );
               },
@@ -252,16 +213,17 @@ class _PhotoViewerScreenState extends State<PhotoViewerScreen> {
     );
   }
 
-  void _toggleLike(bool isCurrentlyLiked) async {
+  void _setReaction(String? reaction) async {
     try {
-      await _interactionService.toggleLike(
+      await _interactionService.setReaction(
         memoryId: widget.memory.id,
         postOwnerId: widget.memory.authorId,
-        isCurrentlyLiked: isCurrentlyLiked,
+        reaction: reaction,
       );
     } catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed to update like: $e')),
+        SnackBar(content: Text('Failed to update reaction: $e')),
       );
     }
   }
